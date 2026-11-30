@@ -187,6 +187,9 @@ export default function FinanceClient() {
   const selectFinanceTab = (tabId: string) => {
     if (!visibleTabs.some((tab) => tab.id === tabId)) return;
     setActiveTab(tabId);
+    // Payroll posts its journals in a separate workspace, so refresh accounting
+    // data when users return to the General Ledger tab.
+    if (tabId === "gl") void loadFinanceData(true);
     const params = new URLSearchParams(searchParams.toString());
     params.set("tab", tabId);
     router.replace(`/finance?${params.toString()}`, { scroll: false });
