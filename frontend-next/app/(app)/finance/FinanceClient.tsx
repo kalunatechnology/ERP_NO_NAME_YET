@@ -2472,8 +2472,8 @@ export default function FinanceClient() {
                       <Download size={13} /> Ekspor .xlsx
                     </button>
                     <div className="fin-subtabs">
-                      <button type="button" data-active={glActiveTab === "trial"} onClick={() => setGlActiveTab("trial")}>Neraca Saldo</button>
-                      <button type="button" data-active={glActiveTab === "entries"} onClick={() => setGlActiveTab("entries")}>Jurnal Umum</button>
+                      <button type="button" data-active={glActiveTab === "trial"} onClick={() => { setGlActiveTab("trial"); void loadFinanceData(true); }}>Neraca Saldo</button>
+                      <button type="button" data-active={glActiveTab === "entries"} onClick={() => { setGlActiveTab("entries"); void loadFinanceData(true); }}>Jurnal Umum</button>
                     </div>
                   </div>
                 </div>
