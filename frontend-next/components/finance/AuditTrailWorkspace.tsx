@@ -7,10 +7,11 @@
  */
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Eye } from 'lucide-react';
 import api from '@/lib/api/axios';
 import { getUserFacingApiError } from '@/lib/api/error-message';
+import { TablePagination } from '@/components/ui/TablePagination';
 
 // =============================================================================
 // AUDIT TRAIL WORKSPACE
@@ -75,9 +76,11 @@ export default function AuditTrailWorkspace({ startDate, endDate }: { startDate?
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const latestRequest = useRef(0);
 
   // Filters
   const [filterEntity, setFilterEntity] = useState('');
@@ -87,11 +90,12 @@ export default function AuditTrailWorkspace({ startDate, endDate }: { startDate?
   const [filterTo, setFilterTo] = useState('');
 
   const loadEvents = useCallback(async () => {
+    const requestId = ++latestRequest.current;
     setLoading(true);
     try {
       const params = new URLSearchParams({
         page: String(page),
-        page_size: '25',
+        page_size: String(pageSize),
         ...(filterEntity ? { entity: filterEntity } : {}),
         ...(filterAction ? { action: filterAction } : {}),
         ...(filterUser   ? { user_id: filterUser } : {}),
@@ -99,19 +103,24 @@ export default function AuditTrailWorkspace({ startDate, endDate }: { startDate?
         ...(filterTo || endDate ? { to_date: filterTo || endDate || "" } : {}),
       });
       const { data: json } = await api.get(`/api/v1/finance/audit-trail?${params}`);
+      if (requestId !== latestRequest.current) return;
       setEvents(json.data?.rows ?? []);
       setTotal(json.data?.total ?? 0);
       setLoadError(null);
     } catch (error) {
+      if (requestId !== latestRequest.current) return;
       setLoadError(getUserFacingApiError(error, 'Riwayat audit belum dapat dimuat. Periksa akses, lalu coba lagi.'));
     } finally {
-      setLoading(false);
+      if (requestId === latestRequest.current) setLoading(false);
     }
-  }, [page, filterEntity, filterAction, filterUser, filterFrom, filterTo, startDate, endDate]);
+  }, [page, pageSize, filterEntity, filterAction, filterUser, filterFrom, filterTo, startDate, endDate]);
 
   useEffect(() => { loadEvents(); }, [loadEvents]);
 
-  const totalPages = Math.ceil(total / 25);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
 
   return (
     <div className="finance-scope space-y-6">
@@ -133,7 +142,7 @@ export default function AuditTrailWorkspace({ startDate, endDate }: { startDate?
       {/* Stats */}
       <div className="flex gap-3 items-center text-sm text-text-secondary">
         <span className="font-semibold text-brand-green">{total.toLocaleString('id-ID')}</span> total peristiwa audit tercatat
-        <span className="ml-auto text-sm">Halaman {page} / {totalPages || 1}</span>
+        <span className="ml-auto text-sm">Halaman {Math.min(page, totalPages)} / {totalPages}</span>
       </div>
 
       {/* Filters */}
@@ -237,21 +246,15 @@ export default function AuditTrailWorkspace({ startDate, endDate }: { startDate?
       )}
 
       {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="flex justify-center gap-2 pt-2">
-          <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page <= 1}
-            className="btn-outline-soft rounded-full px-3.5 py-1.5 text-xs font-semibold disabled:opacity-40">
-            ← Sebelumnya
-          </button>
-          <span className="px-3 py-2 text-sm text-text-secondary">
-            {page} / {totalPages}
-          </span>
-          <button onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page >= totalPages}
-            className="btn-outline-soft rounded-full px-3.5 py-1.5 text-xs font-semibold disabled:opacity-40">
-            Berikutnya →
-          </button>
-        </div>
-      )}
+      <TablePagination
+        page={Math.min(page, totalPages)}
+        totalPages={totalPages}
+        pageSize={pageSize}
+        totalItems={total}
+        pageSizeOptions={[10, 25, 50]}
+        onPageChange={setPage}
+        onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
+      />
     </div>
   );
 }

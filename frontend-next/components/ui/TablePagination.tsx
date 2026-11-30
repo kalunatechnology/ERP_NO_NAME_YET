@@ -12,7 +12,7 @@ export function useTablePagination<T>(
   const [inputQuery, setInputQuery] = useState("");
   const [appliedQuery, setAppliedQuery] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(defaultPageSize);
+  const [pageSize, setPageSize] = useState(() => Math.max(1, Math.trunc(defaultPageSize) || 10));
 
   const filteredItems = useMemo(() => {
     const q = appliedQuery.trim().toLowerCase();
@@ -22,17 +22,22 @@ export function useTablePagination<T>(
 
   const totalItems = filteredItems.length;
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  // Clamp during render too, so refreshed or filtered rows never briefly show an empty page.
+  const currentPage = Math.min(Math.max(1, page), totalPages);
 
   useEffect(() => {
-    if (page > totalPages) {
-      setPage(totalPages);
-    }
-  }, [page, totalPages]);
+    if (page !== currentPage) setPage(currentPage);
+  }, [page, currentPage]);
+
+  const handlePageChange = (nextPage: number) => {
+    const safePage = Number.isFinite(nextPage) ? Math.trunc(nextPage) : 1;
+    setPage(Math.min(Math.max(1, safePage), totalPages));
+  };
 
   const paginatedItems = useMemo(() => {
-    const start = (page - 1) * pageSize;
+    const start = (currentPage - 1) * pageSize;
     return filteredItems.slice(start, start + pageSize);
-  }, [filteredItems, page, pageSize]);
+  }, [filteredItems, currentPage, pageSize]);
 
   const handleSearchChange = (value: string) => {
     setInputQuery(value);
@@ -52,7 +57,7 @@ export function useTablePagination<T>(
   };
 
   const handlePageSizeChange = (nextSize: number) => {
-    setPageSize(nextSize);
+    setPageSize(Math.max(1, Math.trunc(nextSize) || 10));
     setPage(1);
   };
 
@@ -62,8 +67,8 @@ export function useTablePagination<T>(
     setQuery: handleSearchChange,
     applySearch,
     resetSearch,
-    page,
-    setPage,
+    page: currentPage,
+    setPage: handlePageChange,
     pageSize,
     setPageSize: handlePageSizeChange,
     totalItems,
@@ -175,20 +180,23 @@ export function TablePagination({
 }: TablePaginationProps) {
   if (totalItems === 0) return null;
 
-  const startItem = (page - 1) * pageSize + 1;
-  const endItem = Math.min(page * pageSize, totalItems);
+  const safeTotalPages = Math.max(1, Math.trunc(totalPages) || 1);
+  const safePage = Math.min(Math.max(1, Math.trunc(page) || 1), safeTotalPages);
+  const safePageSize = Math.max(1, Math.trunc(pageSize) || 1);
+  const startItem = (safePage - 1) * safePageSize + 1;
+  const endItem = Math.min(safePage * safePageSize, totalItems);
 
   const pageNumbers: Array<number | "ellipsis-left" | "ellipsis-right"> = [];
-  if (totalPages <= 7) {
-    for (let i = 1; i <= totalPages; i++) pageNumbers.push(i);
+  if (safeTotalPages <= 7) {
+    for (let i = 1; i <= safeTotalPages; i++) pageNumbers.push(i);
   } else {
     pageNumbers.push(1);
-    if (page > 3) pageNumbers.push("ellipsis-left");
-    const start = Math.max(2, page - 1);
-    const end = Math.min(totalPages - 1, page + 1);
+    if (safePage > 3) pageNumbers.push("ellipsis-left");
+    const start = Math.max(2, safePage - 1);
+    const end = Math.min(safeTotalPages - 1, safePage + 1);
     for (let i = start; i <= end; i++) pageNumbers.push(i);
-    if (page < totalPages - 2) pageNumbers.push("ellipsis-right");
-    pageNumbers.push(totalPages);
+    if (safePage < safeTotalPages - 2) pageNumbers.push("ellipsis-right");
+    pageNumbers.push(safeTotalPages);
   }
 
   return (
@@ -206,7 +214,7 @@ export function TablePagination({
         <label className="inline-flex items-center gap-1.5">
           <span>Baris:</span>
           <select
-            value={pageSize}
+            value={safePageSize}
             onChange={(e) => onPageSizeChange(Number(e.target.value))}
             className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 outline-none focus:border-[#0876CD]"
           >
@@ -219,10 +227,10 @@ export function TablePagination({
         </label>
       </div>
 
-      <div className="flex items-center gap-1">
+      <nav aria-label="Navigasi halaman tabel" className="flex items-center gap-1">
         <button
           type="button"
-          disabled={page <= 1}
+          disabled={safePage <= 1}
           onClick={() => onPageChange(1)}
           title="Halaman pertama"
           className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
@@ -231,8 +239,8 @@ export function TablePagination({
         </button>
         <button
           type="button"
-          disabled={page <= 1}
-          onClick={() => onPageChange(page - 1)}
+          disabled={safePage <= 1}
+          onClick={() => onPageChange(safePage - 1)}
           title="Sebelumnya"
           className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
         >
@@ -249,9 +257,10 @@ export function TablePagination({
               key={item}
               type="button"
               onClick={() => onPageChange(item)}
+              aria-current={item === safePage ? "page" : undefined}
               className={cn(
                 "min-w-[28px] rounded-md border px-2 py-1 text-xs font-semibold transition-colors",
-                item === page
+                item === safePage
                   ? "border-[#163D64] bg-[#163D64] text-white"
                   : "border-slate-200 bg-white text-slate-600 hover:bg-blue-50 hover:text-[#0876CD]"
               )}
@@ -263,8 +272,8 @@ export function TablePagination({
 
         <button
           type="button"
-          disabled={page >= totalPages}
-          onClick={() => onPageChange(page + 1)}
+          disabled={safePage >= safeTotalPages}
+          onClick={() => onPageChange(safePage + 1)}
           title="Berikutnya"
           className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
         >
@@ -272,14 +281,14 @@ export function TablePagination({
         </button>
         <button
           type="button"
-          disabled={page >= totalPages}
-          onClick={() => onPageChange(totalPages)}
+          disabled={safePage >= safeTotalPages}
+          onClick={() => onPageChange(safeTotalPages)}
           title="Halaman terakhir"
           className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
         >
           <ChevronsRight size={13} />
         </button>
-      </div>
+      </nav>
     </div>
   );
 }

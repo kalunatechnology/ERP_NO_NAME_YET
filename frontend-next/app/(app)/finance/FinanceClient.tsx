@@ -7,7 +7,7 @@
  */
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   DollarSign, TrendingUp, CreditCard, ArrowUpRight, ArrowDownRight,
@@ -36,6 +36,7 @@ import { ProjectTaxWorkspace } from "@/components/finance/ProjectTaxWorkspace";
 import { CompanyMasterWorkspace } from "@/components/finance/CompanyMasterWorkspace";
 import { FinanceSummarySection } from "@/components/finance/FinanceSummarySection";
 import { FinanceDataTable, FinanceSubtabs, SignedAmount } from "@/components/finance/FinanceDataTable";
+import { TablePagination, useTablePagination } from "@/components/ui/TablePagination";
 import { BudgetingWorkspace } from "@/components/finance/BudgetingWorkspace";
 import { ExcelStatusBar, exportSheetsToXlsx } from "@/components/finance/ExcelGridShell";
 import { InventoryBridgePanel } from "@/components/finance/InventoryBridgePanel";
@@ -656,6 +657,10 @@ export default function FinanceClient() {
     const matchesSearch = !apQuery || [vendorName, bill.invoice_number, bill.status, bill.total_amount, bill.amount].some((value) => String(value ?? "").toLocaleLowerCase("id-ID").includes(apQuery));
     return matchesQueue && matchesSearch;
   });
+  const costEntriesTable = useTablePagination(costEntries, useCallback(() => true, []), 10);
+  const vendorBillsTable = useTablePagination(filteredVendorBills, useCallback(() => true, []), 10);
+  const paymentsTable = useTablePagination(payments, useCallback(() => true, []), 10);
+  const proposalsTable = useTablePagination(proposals, useCallback(() => true, []), 10);
   const totalInflowRevenue = receiptSummary?.posted_amount ?? 0;
 
   const profitabilityChart = useMemo(
@@ -1472,7 +1477,7 @@ export default function FinanceClient() {
                       </tr>
                     </thead>
                     <tbody>
-                      {costEntries.map(c => {
+                      {costEntriesTable.paginatedItems.map(c => {
                         const readiness = wipPostingReadiness[String(c.id)];
                         const waitingForChecker = c.status === "VALIDATED" && !isLevel1FinanceUser(user) && (
                           readiness?.reason === "MAKER_CHECKER_REQUIRED" || isCostEntryCreator(c, user?.id)
@@ -1517,6 +1522,7 @@ export default function FinanceClient() {
                     </tbody>
                   </table>
                 </div>
+                <TablePagination page={costEntriesTable.page} totalPages={costEntriesTable.totalPages} pageSize={costEntriesTable.pageSize} totalItems={costEntriesTable.totalItems} onPageChange={costEntriesTable.setPage} onPageSizeChange={costEntriesTable.setPageSize} />
                 {costEntries.length > 0 && (
                   <ExcelStatusBar
                     label="Ringkasan Biaya WIP"
@@ -1591,11 +1597,11 @@ export default function FinanceClient() {
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-2">
                   <div className="relative min-w-[220px] flex-1">
                     <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input value={apSearch} onChange={(event) => setApSearch(event.target.value)} placeholder="Cari vendor, nomor faktur, nominal…" aria-label="Cari tagihan vendor" className="input w-full py-1.5 pl-8 text-xs" />
+                    <input value={apSearch} onChange={(event) => { setApSearch(event.target.value); vendorBillsTable.setPage(1); }} placeholder="Cari vendor, nomor faktur, nominal…" aria-label="Cari tagihan vendor" className="input w-full py-1.5 pl-8 text-xs" />
                   </div>
                   <div className="fin-subtabs">
                     {([["ACTION", `Perlu tindakan (${apActionCount})`], ["READY", `Siap bayar (${apReadyCount})`], ["ALL", `Semua (${vendorBills.length})`], ["PAID", `Lunas (${apPaidCount})`]] as const).map(([filter, label]) => (
-                      <button key={filter} type="button" data-active={apQueueFilter === filter} onClick={() => setApQueueFilter(filter)}>{label}</button>
+                      <button key={filter} type="button" data-active={apQueueFilter === filter} onClick={() => { setApQueueFilter(filter); vendorBillsTable.setPage(1); }}>{label}</button>
                     ))}
                   </div>
                 </div>
@@ -1612,7 +1618,7 @@ export default function FinanceClient() {
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredVendorBills.map(b => {
+                      {vendorBillsTable.paginatedItems.map(b => {
                         const isPaid = b.status === "PAID" || b.payment_status === "PAID" || b.status === "LUNAS";
                         const isMatched = b.status === "VERIFIED" || b.status === "APPROVED" || b.status === "POSTED";
 
@@ -1695,6 +1701,7 @@ export default function FinanceClient() {
                     </tbody>
                   </table>
                 </div>
+                <TablePagination page={vendorBillsTable.page} totalPages={vendorBillsTable.totalPages} pageSize={vendorBillsTable.pageSize} totalItems={vendorBillsTable.totalItems} onPageChange={vendorBillsTable.setPage} onPageSizeChange={vendorBillsTable.setPageSize} />
                 {filteredVendorBills.length > 0 && (
                   <ExcelStatusBar
                     label="Ringkasan Tagihan AP"
@@ -1721,7 +1728,7 @@ export default function FinanceClient() {
                         </tr>
                       </thead>
                       <tbody>
-                        {payments.map((payment) => (
+                        {paymentsTable.paginatedItems.map((payment) => (
                           <tr key={payment.id} className={cn(payment.status === "POSTED" && "row-settled")}>
                             <td className="font-semibold text-text-primary">{payment.reference_number}</td>
                             <td className="text-right tabular-nums font-semibold">{formatMoney(payment.amount ?? 0)}</td>
@@ -1751,6 +1758,7 @@ export default function FinanceClient() {
                       </tbody>
                     </table>
                   </div>
+                  <TablePagination page={paymentsTable.page} totalPages={paymentsTable.totalPages} pageSize={paymentsTable.pageSize} totalItems={paymentsTable.totalItems} onPageChange={paymentsTable.setPage} onPageSizeChange={paymentsTable.setPageSize} />
                 </div>
               </div>
             )
@@ -1820,7 +1828,7 @@ export default function FinanceClient() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-gray-100">
-                        {proposals.map(p => {
+                        {proposalsTable.paginatedItems.map(p => {
                           const matchingDoc = customerInvoices.find(inv => inv.id === p.billing_document_id);
                           const isPosted = matchingDoc?.status === "POSTED";
                           const invoiceNum = matchingDoc?.invoice_number;
@@ -1954,6 +1962,7 @@ export default function FinanceClient() {
                       </tbody>
                     </table>
                   </div>
+                  <TablePagination page={proposalsTable.page} totalPages={proposalsTable.totalPages} pageSize={proposalsTable.pageSize} totalItems={proposalsTable.totalItems} onPageChange={proposalsTable.setPage} onPageSizeChange={proposalsTable.setPageSize} />
                 </div>
               </div>
             )
@@ -4145,6 +4154,7 @@ function TabFundingProyek({
       })),
     ...fundings,
   ];
+  const fundingTable = useTablePagination(fundingRows, useCallback(() => true, []), 10);
 
   /**
    * handleDecision coordinates the UI behavior represented by this function.
@@ -4245,7 +4255,7 @@ function TabFundingProyek({
                 </td>
               </tr>
             ) : (
-              fundingRows.map((f: any) => {
+              fundingTable.paginatedItems.map((f: any) => {
                 const amount = getFundingAmount(f);
                 const status = (f.status || "DRAFT").toUpperCase();
                 const isPending = !f._canonical_request && ["DRAFT", "SUBMITTED", "VERIFIED", "PENDING"].includes(status);
@@ -4362,6 +4372,7 @@ function TabFundingProyek({
           </tbody>
         </table>
       </div>
+      <TablePagination page={fundingTable.page} totalPages={fundingTable.totalPages} pageSize={fundingTable.pageSize} totalItems={fundingTable.totalItems} onPageChange={fundingTable.setPage} onPageSizeChange={fundingTable.setPageSize} />
 
       {/* Modal Eksekusi Keputusan Funding / Pencairan Kas */}
       {isDecisionModalOpen && selectedFunding && (

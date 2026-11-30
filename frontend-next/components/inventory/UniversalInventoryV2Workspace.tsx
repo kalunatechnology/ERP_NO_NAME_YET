@@ -1075,11 +1075,11 @@ export function UniversalInventoryV2Workspace({
                 <thead>
                   <tr className="border-b border-[#E2E8F0] text-[10px] uppercase text-[#64748B]">
                     <th className="py-2 pr-2">Produk</th>
-                    <th className="py-2 px-2">Sumber</th>
+                    <th className="py-2 px-2 text-left">Sumber</th>
                     <th className="py-2 px-2 text-right">Reserved</th>
                     <th className="py-2 px-2 text-right">Allocated</th>
                     <th className="py-2 px-2 text-right">Fulfilled</th>
-                    <th className="py-2 px-2">Status</th>
+                    <th className="py-2 px-2 text-center">Status</th>
                     <th className="py-2 pl-2 text-right">Aksi 2-Tahap</th>
                   </tr>
                 </thead>
@@ -1101,7 +1101,7 @@ export function UniversalInventoryV2Workspace({
                         <td className="py-2.5 px-2 text-right font-semibold text-emerald-700">
                           {Number(r.fulfilled_quantity ?? 0)}
                         </td>
-                        <td className="py-2.5 px-2">
+                        <td className="py-2.5 px-2 text-center">
                           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold">
                             {r.status}
                           </span>
@@ -1326,9 +1326,9 @@ export function UniversalInventoryV2Workspace({
                 <tr className="border-b border-[#E2E8F0] text-[10px] uppercase text-[#64748B]">
                   <th className="py-2 pr-2">Kode Aset</th>
                   <th className="py-2 px-2">Nama Aset & Serial</th>
-                  <th className="py-2 px-2">Status</th>
+                  <th className="py-2 px-2 text-center">Status</th>
                   <th className="py-2 px-2 text-right">Nilai Perolehan</th>
-                  <th className="py-2 pl-2">Umur Ekonomis</th>
+                  <th className="py-2 pl-2 text-right">Umur Ekonomis</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F1F5F9]">
@@ -1341,7 +1341,7 @@ export function UniversalInventoryV2Workspace({
                       <div className="font-bold">{a.asset_name}</div>
                       <div className="text-[10px] text-[#64748B]">SN: {a.serial_number}</div>
                     </td>
-                    <td className="py-2.5 px-2">
+                    <td className="py-2.5 px-2 text-center">
                       <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[10px] font-bold text-blue-800">
                         {a.status}
                       </span>
@@ -1349,7 +1349,7 @@ export function UniversalInventoryV2Workspace({
                     <td className="py-2.5 px-2 text-right font-semibold">
                       {formatMoney(Number(a.acquisition_cost ?? 0))}
                     </td>
-                    <td className="py-2.5 pl-2">{a.useful_life_months || 48} Bulan</td>
+                    <td className="py-2.5 pl-2 text-right">{a.useful_life_months || 48} Bulan</td>
                   </tr>
                 ))}
               </tbody>

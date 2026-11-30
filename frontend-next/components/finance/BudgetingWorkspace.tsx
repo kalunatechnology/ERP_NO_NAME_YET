@@ -33,6 +33,7 @@ import {
   moveGridCell,
   parseClipboardMatrix,
 } from "@/components/finance/ExcelGridShell";
+import { TablePagination, useTablePagination } from "@/components/ui/TablePagination";
 
 type AnyRow = Record<string, any>;
 type DraftAllocation = {
@@ -111,6 +112,7 @@ export function BudgetingWorkspace({ canOperate = false }: { canOperate?: boolea
   }>({ plans: [], revisions: [], transfers: [], reservations: [] });
   const [reservations, setReservations] = useState<AnyRow[]>([]);
   const [ledger, setLedger] = useState<AnyRow[]>([]);
+  const ledgerTable = useTablePagination(ledger, useCallback(() => true, []), 10);
   const [yearId, setYearId] = useState("");
   const [budgetScope, setBudgetScope] = useState<"PROJECT" | "COMPANY">("PROJECT");
   const [tab, setTab] = useState<"overview" | "plans" | "workflow" | "ledger">("overview");
@@ -1096,7 +1098,7 @@ export function BudgetingWorkspace({ canOperate = false }: { canOperate?: boolea
                 </tr>
               </thead>
               <tbody>
-                {ledger.map((row) => (
+                {ledgerTable.paginatedItems.map((row) => (
                   <tr key={row.id} className="border-t border-[#EFEFEF]">
                     <td className="px-3 py-3">{dateLabel(row.posted_at)}</td>
                     <td className="px-3 py-3">
@@ -1119,6 +1121,7 @@ export function BudgetingWorkspace({ canOperate = false }: { canOperate?: boolea
             </table>
             {ledger.length === 0 && <Empty text="Belum ada mutasi ledger." />}
           </div>
+          <div className="px-4 pb-3"><TablePagination page={ledgerTable.page} totalPages={ledgerTable.totalPages} pageSize={ledgerTable.pageSize} totalItems={ledgerTable.totalItems} onPageChange={ledgerTable.setPage} onPageSizeChange={ledgerTable.setPageSize} /></div>
         </section>
       )}
 
@@ -2339,6 +2342,7 @@ function AllocationTable({
       ) * dir;
     });
   }, [rows, search, sortBy, sortAsc]);
+  const allocationTable = useTablePagination(filtered, useCallback(() => true, []), 10);
 
   const toggleSort = (col: "name" | "allocated" | "available" | "util") => {
     if (sortBy === col) setSortAsc((v) => !v);
@@ -2367,7 +2371,7 @@ function AllocationTable({
         </div>
         <input
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => { setSearch(e.target.value); allocationTable.setPage(1); }}
           placeholder="Filter alokasi / rencana..."
           className="w-60 rounded-lg border border-[#E2E8F0] px-3 py-1.5 text-xs outline-none focus:border-[#163D64]"
         />
@@ -2418,7 +2422,7 @@ function AllocationTable({
             </tr>
           </thead>
           <tbody>
-            {filtered.map((row) => {
+            {allocationTable.paginatedItems.map((row) => {
               const plan = plans.find((item) => String(item.id) === String(row.budget_id));
               const factor = 1 + whatIfPct / 100;
               const projectedAllocated = Number(row.allocated ?? 0) * factor;
@@ -2547,6 +2551,7 @@ function AllocationTable({
           <Empty text="Belum ada Budget Plan aktif pada tahun fiskal ini." />
         )}
       </div>
+      <div className="px-4 pb-3"><TablePagination page={allocationTable.page} totalPages={allocationTable.totalPages} pageSize={allocationTable.pageSize} totalItems={allocationTable.totalItems} onPageChange={allocationTable.setPage} onPageSizeChange={allocationTable.setPageSize} /></div>
       {filtered.length > 0 && (
         <ExcelStatusBar
           label="Total Sisa (Available)"

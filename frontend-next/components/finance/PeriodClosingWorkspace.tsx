@@ -359,6 +359,7 @@ const executeYearEnd = async () => runOnce(`execute-year-end:${selectedYearId}`,
   const visiblePeriods = selectedFiscalYearId ? periods.filter((period) => period.fiscal_year_id === selectedFiscalYearId) : periods;
   const statusFilteredPeriods = periodStatusFilter === 'ALL' ? visiblePeriods : visiblePeriods.filter(p => (periodStatusFilter === 'OPEN' ? p.status === 'OPEN' : p.status !== 'OPEN'));
   const periodPage = useTablePagination(statusFilteredPeriods, periodMatcher, 10);
+  const closingRequestsPage = useTablePagination(closingRequests, useCallback(() => true, []), 10);
   const openPeriods  = visiblePeriods.filter(p => p.status === 'OPEN');
   const closedPeriods = visiblePeriods.filter(p => p.status !== 'OPEN');
   const closedYears  = fiscalYears.filter(y => y.status === 'CLOSED');
@@ -553,13 +554,14 @@ const executeYearEnd = async () => runOnce(`execute-year-end:${selectedYearId}`,
         {closingRequests.length === 0 ? (
           <div className="rounded-xl border border-slate-200 bg-white px-4 py-6 text-center text-sm text-slate-500">Belum ada permintaan penutupan periode.</div>
         ) : (
+          <>
           <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-2xs">
             <table className="w-full text-sm">
               <thead><tr className="border-b border-slate-200 bg-slate-50/80">
                 {['Diajukan', 'Jenis', 'Periode', 'Status', 'Aksi'].map((heading) => <th key={heading} className="py-2.5 px-3 text-left text-xs font-semibold text-slate-600">{heading}</th>)}
               </tr></thead>
               <tbody className="divide-y divide-slate-100">
-                {closingRequests.map((request) => {
+                {closingRequestsPage.paginatedItems.map((request) => {
                   const period = periods.find((item) => item.id === request.fiscal_period_id);
                   const year = fiscalYears.find((item) => item.id === request.document_id);
                   return <tr key={request.id}>
@@ -581,6 +583,8 @@ const executeYearEnd = async () => runOnce(`execute-year-end:${selectedYearId}`,
               </tbody>
             </table>
           </div>
+          <TablePagination page={closingRequestsPage.page} totalPages={closingRequestsPage.totalPages} pageSize={closingRequestsPage.pageSize} totalItems={closingRequestsPage.totalItems} onPageChange={closingRequestsPage.setPage} onPageSizeChange={closingRequestsPage.setPageSize} />
+          </>
         )}
       </div>}
 

@@ -7,20 +7,16 @@
  */
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   FileText,
   Calculator,
   ShieldCheck,
   Building2,
   CheckCircle2,
-  AlertCircle,
   TrendingUp,
-  Search,
   FileCheck2,
   CreditCard,
-  ExternalLink,
-  Eye,
 } from "lucide-react";
 import { cn, formatMoney, formatDate, localDateKey } from "@/lib/utils";
 import { Modal } from "@/components/ui/Modal";
@@ -59,6 +55,7 @@ const INITIAL_TAX_TRANSACTIONS: TaxTransaction[] = [];
 export function ProjectTaxWorkspace({ startDate, endDate }: { startDate?: string; endDate?: string }) {
   const [transactions, setTransactions] = useState<TaxTransaction[]>(INITIAL_TAX_TRANSACTIONS);
   const [loading, setLoading] = useState(true);
+  const latestTaxRequest = useRef(0);
   const [schemeFilter, setSchemeFilter] = useState("ALL");
   const [clientTypeFilter, setClientTypeFilter] = useState("ALL");
 
@@ -91,11 +88,13 @@ export function ProjectTaxWorkspace({ startDate, endDate }: { startDate?: string
   });
   const [isSavingNtpn, setIsSavingNtpn] = useState(false);
 
-  const loadTaxTransactions = () => {
+  const loadTaxTransactions = useCallback(() => {
+    const requestId = ++latestTaxRequest.current;
     setLoading(true);
     const dateFilters = startDate && endDate ? `&from_date=${encodeURIComponent(startDate)}&to_date=${encodeURIComponent(endDate)}` : "";
     api.get(`/api/v1/finance/tax-transactions/projection?page_size=200${dateFilters}`)
       .then((response) => {
+        if (requestId !== latestTaxRequest.current) return;
         const rows = normalizeList<any>(response.data).rows;
         setTransactions(rows.map((item) => ({
           id: String(item.id),
@@ -119,13 +118,17 @@ export function ProjectTaxWorkspace({ startDate, endDate }: { startDate?: string
           ntpn: item.ntpn || undefined,
         })));
       })
-      .catch(() => toast.error("Transaksi pajak gagal dimuat dari server."))
-      .finally(() => setLoading(false));
-  };
+      .catch(() => {
+        if (requestId === latestTaxRequest.current) toast.error("Transaksi pajak gagal dimuat dari server.");
+      })
+      .finally(() => {
+        if (requestId === latestTaxRequest.current) setLoading(false);
+      });
+  }, [startDate, endDate]);
 
   useEffect(() => {
     loadTaxTransactions();
-  }, [startDate, endDate]);
+  }, [loadTaxTransactions]);
 
   useEffect(() => {
     api.get('/api/v1/core/companies/?page_size=1').then((response) => {
@@ -346,12 +349,12 @@ export function ProjectTaxWorkspace({ startDate, endDate }: { startDate?: string
           </div>
           <div className="mb-1 flex flex-wrap items-center gap-2">
             <TableSearchBar query={pager.query} onQueryChange={pager.setQuery} onSearchSubmit={pager.applySearch} onReset={pager.resetSearch} placeholder="Cari no. faktur / klien..." totalItems={dropdownFiltered.length} filteredCount={pager.totalItems} showSubmitButton={false} className="flex-nowrap" />
-            <select value={clientTypeFilter} onChange={(e) => setClientTypeFilter(e.target.value)} className="input w-auto py-2 text-xs">
+            <select value={clientTypeFilter} onChange={(e) => { setClientTypeFilter(e.target.value); pager.setPage(1); }} className="input w-auto py-2 text-xs">
               <option value="ALL">Semua Tipe Klien</option>
               <option value="NON_WAPU">Non-WAPU (Swasta)</option>
               <option value="WAPU">WAPU (BUMN/Pemerintah)</option>
             </select>
-            <select value={schemeFilter} onChange={(e) => setSchemeFilter(e.target.value)} className="input w-auto py-2 text-xs">
+            <select value={schemeFilter} onChange={(e) => { setSchemeFilter(e.target.value); pager.setPage(1); }} className="input w-auto py-2 text-xs">
               <option value="ALL">Semua Skema</option>
               <option value="FULL_UPFRONT">Pajak Di Awal</option>
               <option value="PROPORTIONAL">Proporsional</option>

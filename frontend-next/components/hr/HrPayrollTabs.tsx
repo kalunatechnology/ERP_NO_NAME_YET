@@ -362,7 +362,7 @@ export function HrPayrollTabs({ section, hrTier, financeTier }: HrPayrollTabsPro
 
       {section === "overtime" && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="grid grid-cols-1 items-stretch lg:grid-cols-12 gap-5">
             <form onSubmit={handleSubmitOvertime} className="lg:col-span-5 rounded-2xl border border-[#E2E8F0] bg-white p-5 space-y-3 text-xs">
               <h2 className="text-sm font-bold text-[#163D64]">Ajukan Lembur</h2>
               <div className="grid grid-cols-2 gap-3">
@@ -450,20 +450,20 @@ export function HrPayrollTabs({ section, hrTier, financeTier }: HrPayrollTabsPro
               </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Bukti lembur (opsional)</label>
-                <label className="inline-flex cursor-pointer items-center rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold text-[#163D64]">{uploadingOvertimeEvidence ? "Mengunggah foto…" : "Unggah foto bukti"}<input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={uploadingOvertimeEvidence || submittingOt} onChange={async (event) => { const file=event.target.files?.[0]; event.target.value=""; if(!file)return; setUploadingOvertimeEvidence(true); try { setOvertimeEvidenceUrl(await uploadHrEvidence(file)); setOvertimeEvidenceName(file.name); toast.success("Foto bukti tersimpan."); } catch(error) { toast.error(error instanceof Error ? error.message : "Foto gagal diunggah."); } finally { setUploadingOvertimeEvidence(false); } }} /></label>
+                <label className="inline-flex h-10 w-full cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-[#163D64] hover:bg-slate-50">{uploadingOvertimeEvidence ? "Mengunggah foto…" : "Unggah foto bukti"}<input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={uploadingOvertimeEvidence || submittingOt} onChange={async (event) => { const file=event.target.files?.[0]; event.target.value=""; if(!file)return; setUploadingOvertimeEvidence(true); try { setOvertimeEvidenceUrl(await uploadHrEvidence(file)); setOvertimeEvidenceName(file.name); toast.success("Foto bukti tersimpan."); } catch(error) { toast.error(error instanceof Error ? error.message : "Foto gagal diunggah."); } finally { setUploadingOvertimeEvidence(false); } }} /></label>
                 {overtimeEvidenceName && <span className="ml-2 text-[11px] text-emerald-700">{overtimeEvidenceName}</span>}
               </div>
               <button
                 type="submit"
                 disabled={submittingOt || uploadingOvertimeEvidence}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#0876CD] hover:bg-[#163D64] px-4 py-2.5 font-semibold text-white cursor-pointer disabled:opacity-50"
+                className="ml-auto flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#0876CD] px-4 font-semibold text-white hover:bg-[#163D64] disabled:opacity-50 sm:w-auto"
               >
                 <Send size={14} />
                 {submittingOt ? "Mengirim..." : "Kirim Pengajuan Lembur"}
               </button>
             </form>
 
-            <div className="lg:col-span-7 rounded-2xl border border-[#E2E8F0] bg-white overflow-hidden">
+            <div className="flex min-h-[620px] flex-col rounded-2xl border border-[#E2E8F0] bg-white overflow-hidden lg:col-span-7">
               <div className="p-4 border-b border-slate-200 font-bold text-sm text-[#163D64]">
                 Riwayat Lembur Saya ({myOvertimes.length})
               </div>
@@ -629,7 +629,8 @@ export function HrPayrollTabs({ section, hrTier, financeTier }: HrPayrollTabsPro
                 </form>
               )}
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[1180px] border-collapse text-left text-xs">
+                <table className="w-full min-w-[1280px] table-fixed border-collapse text-left text-xs">
+                  <colgroup><col className="w-[15%]"/><col className="w-[15%]"/><col className="w-[10%]"/><col className="w-[9%]"/><col className="w-[18%]"/><col className="w-[11%]"/><col className="w-[11%]"/><col className="w-[11%]"/></colgroup>
                   <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500"><tr><th className="px-3 py-3">Akun</th><th className="px-3 py-3">Nama</th><th className="px-3 py-3">Kode</th><th className="px-3 py-3">Status</th><th className="px-3 py-3">Posisi / Bidang</th><th className="px-3 py-3 text-right">Nominal gaji</th><th className="px-3 py-3 text-right">Biaya lembur / jam</th><th className="sticky right-0 bg-slate-50 px-3 py-3 text-right">Aksi</th></tr></thead>
                   <tbody className="divide-y divide-slate-100">
                     {employees.length === 0 ? <tr><td colSpan={8} className="p-6 text-center text-slate-500">Belum ada profil karyawan.</td></tr> : employees.map((emp) => (
@@ -653,9 +654,9 @@ export function HrPayrollTabs({ section, hrTier, financeTier }: HrPayrollTabsPro
       )}
 
       {section === "lead" && (
-        <div className="grid items-start gap-4 lg:grid-cols-2">
+        <div className="grid items-start gap-4 lg:grid-cols-12">
           {hrTier <= 2 && (
-            <div className="rounded-2xl border border-[#E2E8F0] bg-white overflow-hidden">
+            <div className="min-w-0 rounded-2xl border border-[#E2E8F0] bg-white overflow-hidden lg:col-span-8">
               <div className="p-4 border-b border-slate-200 font-bold text-sm text-[#163D64]">
                 Final Approval Lembur (Kepala HR Tier 1)
               </div>
@@ -663,7 +664,7 @@ export function HrPayrollTabs({ section, hrTier, financeTier }: HrPayrollTabsPro
             </div>
           )}
 
-          <div className="rounded-2xl border border-[#E2E8F0] bg-white overflow-hidden">
+          <div className="min-w-0 rounded-2xl border border-[#E2E8F0] bg-white overflow-hidden lg:col-span-4">
             <div className="p-4 border-b border-slate-200 font-bold text-sm text-[#163D64]">
               Payroll Runs — HR-ACC &amp; Gerbang Review Finance (COA 6101 &amp; GL)
             </div>
@@ -784,7 +785,7 @@ export function HrPayrollTabs({ section, hrTier, financeTier }: HrPayrollTabsPro
           </div>
 
           {hrTier === 1 && (
-            <div className="rounded-2xl border border-[#E2E8F0] bg-white overflow-hidden xl:col-span-2">
+            <div className="rounded-2xl border border-[#E2E8F0] bg-white overflow-hidden lg:col-span-12">
               <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                 <span className="font-bold text-sm text-[#163D64]">
                   Profil &amp; Data Upah Karyawan ({employees.length})
@@ -832,7 +833,8 @@ export function HrPayrollTabs({ section, hrTier, financeTier }: HrPayrollTabsPro
                 </form>
               )}
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[1180px] border-collapse text-left text-xs">
+                <table className="w-full min-w-[1280px] table-fixed border-collapse text-left text-xs">
+                  <colgroup><col className="w-[15%]"/><col className="w-[15%]"/><col className="w-[10%]"/><col className="w-[9%]"/><col className="w-[18%]"/><col className="w-[11%]"/><col className="w-[11%]"/><col className="w-[11%]"/></colgroup>
                   <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
                     <tr><th className="px-3 py-3">Akun</th><th className="px-3 py-3">Nama</th><th className="px-3 py-3">Kode</th><th className="px-3 py-3">Status</th><th className="px-3 py-3">Posisi / Bidang</th><th className="px-3 py-3 text-right">Nominal gaji</th><th className="px-3 py-3 text-right">Biaya lembur / jam</th><th className="sticky right-0 bg-slate-50 px-3 py-3 text-right">Aksi</th></tr>
                   </thead>
@@ -926,19 +928,20 @@ function OvertimeReviewTable({
 
   const availableStatuses = Array.from(new Set(rows.map((row) => row.status))).sort();
   return (
-    <div className="text-xs">
-      <div className="grid gap-2 border-b border-slate-100 bg-[#F8FAFC] p-3 sm:grid-cols-2 xl:grid-cols-6">
-        <label className="relative sm:col-span-2 xl:col-span-2">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input value={query} onChange={(event) => changeFilter(setQuery)(event.target.value)} placeholder="Cari karyawan, alasan, proyek…" className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3" />
+    <div className="flex min-h-0 flex-1 flex-col text-xs">
+      <div className="grid shrink-0 items-end gap-2 border-b border-slate-100 bg-[#F8FAFC] p-3 sm:grid-cols-2 xl:grid-cols-[repeat(14,minmax(0,1fr))]">
+        <label className="relative flex flex-col gap-1 sm:col-span-2 xl:col-span-4">
+          <span className="text-[10px] font-semibold text-slate-500">Cari</span>
+          <Search size={14} className="absolute left-3 top-[29px] text-slate-400" />
+          <input value={query} onChange={(event) => changeFilter(setQuery)(event.target.value)} placeholder="Karyawan, alasan, proyek…" className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3" />
         </label>
-        {mode !== "personal" && <select value={employeeId} onChange={(event) => changeFilter(setEmployeeId)(event.target.value)} className="h-9 rounded-lg border border-slate-200 bg-white px-2.5"><option value="">Semua karyawan</option>{employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.employee_name} ({employee.employee_number})</option>)}</select>}
-        <label className="relative"><CalendarDays size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input aria-label="Filter bulan" type="month" value={month} onChange={(event) => changeFilter(setMonth)(event.target.value)} className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-2" /></label>
-        <input aria-label="Tanggal mulai filter" type="date" value={fromDate} onChange={(event) => changeFilter(setFromDate)(event.target.value)} className="h-9 rounded-lg border border-slate-200 bg-white px-2" />
-        <input aria-label="Tanggal akhir filter" type="date" value={toDate} onChange={(event) => changeFilter(setToDate)(event.target.value)} className="h-9 rounded-lg border border-slate-200 bg-white px-2" />
-        <select value={status} onChange={(event) => changeFilter(setStatus)(event.target.value)} className="h-9 rounded-lg border border-slate-200 bg-white px-2.5"><option value="ALL">Semua status</option>{availableStatuses.map((value) => <option key={value} value={value}>{value}</option>)}</select>
+        {mode !== "personal" && <label className="flex min-w-0 flex-col gap-1 xl:col-span-2"><span className="text-[10px] font-semibold text-slate-500">Karyawan</span><select value={employeeId} onChange={(event) => changeFilter(setEmployeeId)(event.target.value)} className="h-9 min-w-0 rounded-lg border border-slate-200 bg-white px-2.5"><option value="">Semua karyawan</option>{employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.employee_name} ({employee.employee_number})</option>)}</select></label>}
+        <label className="relative flex min-w-0 flex-col gap-1 xl:col-span-2"><span className="text-[10px] font-semibold text-slate-500">Bulan kerja</span><CalendarDays size={14} className="absolute left-3 top-[29px] text-slate-400" /><input aria-label="Bulan kerja — menyaring pengajuan dalam bulan yang dipilih" title="Pilih bulan untuk menyaring pengajuan lembur pada bulan tersebut" type="month" value={month} onChange={(event) => changeFilter(setMonth)(event.target.value)} className="h-9 w-full min-w-0 rounded-lg border border-slate-200 bg-white pl-9 pr-2" /></label>
+        <label className="flex min-w-0 flex-col gap-1 xl:col-span-2"><span className="text-[10px] font-semibold text-slate-500">Dari tanggal</span><input aria-label="Dari tanggal — batas awal rentang" title="Batas awal rentang tanggal lembur" type="date" value={fromDate} onChange={(event) => changeFilter(setFromDate)(event.target.value)} className="h-9 min-w-0 rounded-lg border border-slate-200 bg-white px-2" /></label>
+        <label className="flex min-w-0 flex-col gap-1 xl:col-span-2"><span className="text-[10px] font-semibold text-slate-500">Sampai tanggal</span><input aria-label="Sampai tanggal — batas akhir rentang" title="Batas akhir rentang tanggal lembur" type="date" value={toDate} onChange={(event) => changeFilter(setToDate)(event.target.value)} className="h-9 min-w-0 rounded-lg border border-slate-200 bg-white px-2" /></label>
+        <label className="flex min-w-0 flex-col gap-1 xl:col-span-2"><span className="text-[10px] font-semibold text-slate-500">Status</span><select aria-label="Status pengajuan" value={status} onChange={(event) => changeFilter(setStatus)(event.target.value)} className="h-9 min-w-0 rounded-lg border border-slate-200 bg-white px-2.5"><option value="ALL">Semua status</option>{availableStatuses.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
       </div>
-      <div className="overflow-x-auto">
+      <div className="min-h-0 flex-1 overflow-auto">
         <table className="w-full min-w-[1050px] border-collapse text-left">
           <thead className="bg-[#F8FAFC] text-[10px] uppercase tracking-wide text-slate-500"><tr>
             {mode !== "personal" && <th className="px-4 py-3 font-bold">Karyawan</th>}
@@ -971,7 +974,7 @@ function OvertimeReviewTable({
           </tbody>
         </table>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 text-[11px] text-slate-600">
+      <div className="mt-auto flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 text-[11px] text-slate-600">
         <div className="flex items-center gap-2"><span>Menampilkan {visibleRows.length ? (safePage - 1) * pageSize + 1 : 0}–{Math.min(safePage * pageSize, visibleRows.length)} dari {visibleRows.length}</span><label className="ml-2 flex items-center gap-1.5">Baris<select value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }} className="h-8 rounded-lg border border-slate-200 bg-white px-2"><option value={10}>10</option><option value={25}>25</option><option value={50}>50</option></select></label></div>
         <div className="flex items-center gap-1"><button type="button" aria-label="Halaman sebelumnya" disabled={safePage <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))} className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 disabled:opacity-40"><ChevronLeft size={15}/></button><span className="min-w-16 text-center">Halaman {safePage} / {maxPage}</span><button type="button" aria-label="Halaman berikutnya" disabled={safePage >= maxPage} onClick={() => setPage((value) => Math.min(maxPage, value + 1))} className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 disabled:opacity-40"><ChevronRight size={15}/></button></div>
       </div>
