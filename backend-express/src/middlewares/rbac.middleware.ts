@@ -121,7 +121,7 @@ function requiredModuleCapability(req: Request): string {
   if (method === 'DELETE') return 'DELETE';
   const path = req.originalUrl.split('?')[0] ?? req.path;
   if (/\/(?:delete|remove|void)(?:-[^/?]+)*(?:\/|$)/i.test(path)) return 'DELETE';
-  if (/\/(?:approve|reject|execute|close|post|verify|authorize|validate|disburse|review|decide|archive)(?:-[^/?]+)*(?:\/|$)/i.test(path)) return 'APPROVE';
+  if (/\/(?:approve|reject|execute|close|post|reverse|verify|authorize|validate|disburse|review|decide|archive)(?:-[^/?]+)*(?:\/|$)/i.test(path)) return 'APPROVE';
   return 'WRITE';
 }
 

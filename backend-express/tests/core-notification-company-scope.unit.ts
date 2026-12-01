@@ -6,6 +6,7 @@ async function main() {
   const model = prisma.core_app_notification as any;
   const originals = new Map<string, unknown>();
   const calls: Array<{ method: string; args: any }> = [];
+  let notificationUpdateCount = 1;
 
   const stub = (method: string, implementation: (args: any) => unknown) => {
     originals.set(method, model[method]);
@@ -15,7 +16,7 @@ async function main() {
   try {
     stub('updateMany', async (args) => {
       calls.push({ method: 'updateMany', args });
-      return { count: 1 };
+      return { count: notificationUpdateCount };
     });
     stub('findMany', async (args) => {
       calls.push({ method: 'findMany', args });
@@ -39,6 +40,13 @@ async function main() {
       recipient_id: 'user-a',
       company_id: null,
     });
+
+    notificationUpdateCount = 0;
+    await assert.rejects(
+      CoreService.markAsRead('foreign-notification', 'user-a', 'company-a'),
+      /notification/i,
+    );
+    notificationUpdateCount = 1;
 
     await CoreService.markNotificationsRead('user-a', 'company-a');
     assert.deepEqual(calls.at(-1)?.args.where, {

@@ -194,7 +194,7 @@ export function requireFinanceRole(roles: string[]) {
           ? 'DELETE'
           : /\/(?:delete|remove|void)(?:-[^/?]+)*(?:\/|$)/i.test(path)
             ? 'DELETE'
-            : /\/(?:approve|reject|execute|close|post|verify|authorize|validate|disburse|review|decide|archive)(?:-[^/?]+)*(?:\/|$)/i.test(path)
+            : /\/(?:approve|reject|execute|close|post|reverse|verify|authorize|validate|disburse|review|decide|archive)(?:-[^/?]+)*(?:\/|$)/i.test(path)
             ? 'APPROVE'
             : 'WRITE';
       const moduleCode = String(req.moduleAccess.moduleCode || 'FINANCE').trim().toUpperCase();

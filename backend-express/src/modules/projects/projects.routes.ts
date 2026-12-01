@@ -1379,9 +1379,14 @@ projectsRouter.post('/projects/:id/update_financials', async (req: Request, res:
 projectsRouter.get('/projects/:id/costs', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const companyId = activeCompanyId(req);
+    const project = await prisma.project_project.findFirst({
+      where: { id: req.params.id, company_id: companyId },
+      select: { id: true },
+    });
+    if (!project) throw new NotFoundError('Project');
     const [entries, expenses] = await Promise.all([
-      prisma.fin_project_cost_entry.findMany({ where: { project_id: req.params.id, company_id: companyId } }),
-      prisma.project_expense.findMany({ where: { project_id: req.params.id, company_id: companyId } }),
+      prisma.fin_project_cost_entry.findMany({ where: { project_id: project.id, company_id: companyId } }),
+      prisma.project_expense.findMany({ where: { project_id: project.id, company_id: companyId } }),
     ]);
     res.json({ entries, expenses });
   } catch (err) {

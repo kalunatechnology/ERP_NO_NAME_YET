@@ -7,7 +7,7 @@
  * Dependencies and side effects: See each documented function; database, browser storage, network, and response mutations are called out where present.
  */
 import prisma from '../../config/database';
-import { ValidationError } from '../../utils/errors';
+import { NotFoundError, ValidationError } from '../../utils/errors';
 import { toExternalRoleCode } from '../../types/roles';
 import { RoleCode } from '@prisma/client';
 import { notificationCutoff } from './notification-maintenance.service';
@@ -223,10 +223,12 @@ export class CoreService {
 
   // Menandai 1 notifikasi sudah dibuka saat diklik
   static async markAsRead(notificationId: string, userId: string, companyId: string | null) {
-    return prisma.core_app_notification.updateMany({
+    const result = await prisma.core_app_notification.updateMany({
       where: { id: notificationId, recipient_id: userId, company_id: companyId },
       data: { is_read: true, read_at: new Date() },
     });
+    if (result.count === 0) throw new NotFoundError('Notification');
+    return result;
   }
 
   // Menandai semua notifikasi sudah dibuka

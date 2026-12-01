@@ -50,6 +50,11 @@ import { INVENTORY_OPENAPI_SPEC } from './advanced/inventory-openapi';
 
 export const inventoryRouter = Router();
 
+inventoryRouter.use((req, res, next) => {
+  if (req.method.toUpperCase() !== 'DELETE') return next();
+  return requireModulePermission('INVENTORY', 'delete')(req, res, next);
+});
+
 function requireCompany(req: Request): string {
   const cid = req.companyId || String(req.header('X-Company-ID') || '').trim();
   if (!cid) throw new ForbiddenError('Pilih company sebelum mengakses inventory.');
@@ -84,7 +89,7 @@ inventoryRouter.get('/balances', async (req: Request, res: Response, next: NextF
 // STOCK MOVEMENTS POST & REVERSAL
 // =============================================================================
 
-inventoryRouter.post('/movements/:id/post', requireModulePermission('INVENTORY', 'write'), async (req: Request, res: Response, next: NextFunction) => {
+inventoryRouter.post('/movements/:id/post', requireModulePermission('INVENTORY', 'approve'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const companyId = requireCompany(req);
     const updated = await postStockMove(req.params.id, companyId, req.user!.id, undefined, {

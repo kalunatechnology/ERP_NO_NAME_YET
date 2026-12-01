@@ -13,9 +13,24 @@ import { createCrudRouter } from '../../utils/crud-factory';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../utils/errors';
 import { requireModuleAccess } from '../../middlewares/entitlement.middleware';
 import { isCompanyAdmin, isSuperAdmin, RoleCode } from '../../types/roles';
+import { requireRole } from '../../middlewares/rbac.middleware';
 import { CRMService } from '../crm/crm.service';
 
 export const masterDataRouter = Router();
+
+masterDataRouter.use((req, res, next) => {
+  if (req.method.toUpperCase() !== 'DELETE') return next();
+  return requireRole(
+    RoleCode.COMPANY_ADMIN,
+    RoleCode.FINANCE,
+    RoleCode.DIRECTOR,
+    RoleCode.PROJECT_MANAGER,
+    RoleCode.OPERATIONAL_MANAGER,
+    RoleCode.CRM_LEAD,
+    RoleCode.SALES,
+    RoleCode.SUPERVISOR,
+  )(req, res, next);
+});
 
 const isActiveSales = (req: Request) => String(req.user?.active_role_code ?? '').trim().toUpperCase().replace(/^ROLE-/, '') === RoleCode.SALES;
 const ownPartyWriteScope = (req: Request) => {

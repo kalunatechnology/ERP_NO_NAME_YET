@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { requireFinanceRole } from '../src/middleware/sod.middleware';
-import { requireActiveRole } from '../src/middlewares/rbac.middleware';
+import { requireActiveRole, requireModulePermission, requireRole } from '../src/middlewares/rbac.middleware';
 
 function invoke(middleware: any, request: Record<string, any>): Promise<unknown> {
   return new Promise((resolve) => middleware(request, {}, (error?: unknown) => resolve(error ?? null)));
@@ -61,6 +61,53 @@ async function main() {
       permission_overrides: [{ module_code: 'FINANCE', action_code: 'DELETE', effect: 'DENY' }],
     },
   }), 'an explicit module DENY must override an assignment grant');
+
+  const financeWriteOnly = {
+    id: 'finance-tier3',
+    roles: ['STAFF'],
+    active_role_code: 'STAFF',
+    module_assignments: [{
+      module_code: 'FINANCE', status: 'ACTIVE', tier_level: 3,
+      allow_read: true, allow_write: true, allow_approve: false, allow_delete: false,
+    }],
+  };
+  const reverseRequest = {
+    method: 'POST',
+    originalUrl: '/api/v1/finance/journal-entries/entry-1/reverse',
+    path: '/journal-entries/entry-1/reverse',
+    user: financeWriteOnly,
+    moduleAccess: { moduleCode: 'FINANCE', accessMode: 'ASSIGNMENT' },
+  };
+  assert.ok(await invoke(requireFinanceRole(['FINANCE', 'DIRECTOR']), reverseRequest),
+    'journal reversal must require APPROVE rather than ordinary WRITE');
+
+  const inventoryWriteOnly = {
+    ...financeWriteOnly,
+    module_assignments: [{
+      module_code: 'INVENTORY', status: 'ACTIVE', tier_level: 3,
+      allow_read: true, allow_write: true, allow_approve: false, allow_delete: false,
+    }],
+  };
+  const inventoryPostRequest = {
+    method: 'POST',
+    originalUrl: '/api/v1/inventory/movements/movement-1/post',
+    path: '/movements/movement-1/post',
+    user: inventoryWriteOnly,
+    moduleAccess: { moduleCode: 'INVENTORY', accessMode: 'ASSIGNMENT' },
+  };
+  assert.ok(await invoke(requireModulePermission('INVENTORY', 'approve'), inventoryPostRequest),
+    'posting a stock movement must require APPROVE');
+  assert.ok(await invoke(requireModulePermission('INVENTORY', 'delete'), {
+    ...inventoryPostRequest,
+    method: 'DELETE',
+    originalUrl: '/api/v1/inventory/stock-moves/movement-1',
+    path: '/stock-moves/movement-1',
+  }), 'generic Inventory deletes must require DELETE');
+
+  assert.ok(await invoke(requireRole(
+    'COMPANY_ADMIN', 'FINANCE', 'DIRECTOR', 'PROJECT_MANAGER', 'OPERATIONAL_MANAGER',
+  ), { method: 'DELETE', user: { roles: ['STAFF'], active_role_code: 'STAFF' } }),
+  'generic Core deletes must reject Tier 3 staff before looking up a record');
 
   console.log('module-assignment-router-auth.unit.ts: ALL PASSED');
 }

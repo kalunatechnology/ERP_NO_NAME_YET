@@ -232,7 +232,7 @@ commandsRouter.post('/core/documents/:id/submit', async (req: Request, res: Resp
  * Data/side effects: Uses Prisma model(s) `core_business_document` in the handler path.
  * Errors: Expected failures are forwarded to the global error middleware through `next` or the route's explicit error response.
  */
-commandsRouter.post('/core/documents/:id/approve', async (req: Request, res: Response, next: NextFunction) => {
+commandsRouter.post('/core/documents/:id/approve', requireRole(RoleCode.COMPANY_ADMIN, RoleCode.FINANCE, RoleCode.DIRECTOR, RoleCode.PROJECT_MANAGER, RoleCode.OPERATIONAL_MANAGER), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const updated = await updateBusinessDocumentStatus(req, 'APPROVED');
     res.json(updated);
@@ -249,7 +249,7 @@ commandsRouter.post('/core/documents/:id/approve', async (req: Request, res: Res
  * Data/side effects: Uses Prisma model(s) `core_business_document` in the handler path.
  * Errors: Expected failures are forwarded to the global error middleware through `next` or the route's explicit error response.
  */
-commandsRouter.post('/core/documents/:id/reject', async (req: Request, res: Response, next: NextFunction) => {
+commandsRouter.post('/core/documents/:id/reject', requireRole(RoleCode.COMPANY_ADMIN, RoleCode.FINANCE, RoleCode.DIRECTOR, RoleCode.PROJECT_MANAGER, RoleCode.OPERATIONAL_MANAGER), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const updated = await updateBusinessDocumentStatus(req, 'REJECTED');
     res.json(updated);
@@ -266,7 +266,7 @@ commandsRouter.post('/core/documents/:id/reject', async (req: Request, res: Resp
  * Data/side effects: Uses Prisma model(s) `core_business_document` in the handler path.
  * Errors: Expected failures are forwarded to the global error middleware through `next` or the route's explicit error response.
  */
-commandsRouter.post('/core/documents/:id/post', async (req: Request, res: Response, next: NextFunction) => {
+commandsRouter.post('/core/documents/:id/post', requireRole(RoleCode.COMPANY_ADMIN, RoleCode.FINANCE, RoleCode.DIRECTOR, RoleCode.PROJECT_MANAGER, RoleCode.OPERATIONAL_MANAGER), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const updated = await updateBusinessDocumentStatus(req, 'POSTED');
     res.json(updated);
@@ -283,7 +283,7 @@ commandsRouter.post('/core/documents/:id/post', async (req: Request, res: Respon
  * Data/side effects: Uses Prisma model(s) `core_business_document` in the handler path.
  * Errors: Expected failures are forwarded to the global error middleware through `next` or the route's explicit error response.
  */
-commandsRouter.post('/core/documents/:id/cancel', async (req: Request, res: Response, next: NextFunction) => {
+commandsRouter.post('/core/documents/:id/cancel', requireRole(RoleCode.COMPANY_ADMIN, RoleCode.FINANCE, RoleCode.DIRECTOR, RoleCode.PROJECT_MANAGER, RoleCode.OPERATIONAL_MANAGER), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const updated = await updateBusinessDocumentStatus(req, 'CANCELLED');
     res.json(updated);
@@ -300,7 +300,7 @@ commandsRouter.post('/core/documents/:id/cancel', async (req: Request, res: Resp
  * Data/side effects: Uses Prisma model(s) `core_business_document` in the handler path.
  * Errors: Expected failures are forwarded to the global error middleware through `next` or the route's explicit error response.
  */
-commandsRouter.post('/core/documents/:id/reverse', async (req: Request, res: Response, next: NextFunction) => {
+commandsRouter.post('/core/documents/:id/reverse', requireRole(RoleCode.COMPANY_ADMIN, RoleCode.FINANCE, RoleCode.DIRECTOR, RoleCode.PROJECT_MANAGER, RoleCode.OPERATIONAL_MANAGER), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const updated = await updateBusinessDocumentStatus(req, 'REVERSED');
     res.json(updated);
@@ -434,9 +434,14 @@ commandsRouter.get('/projects/projects/:id/health', async (req: Request, res: Re
 commandsRouter.get('/projects/projects/:id/costs', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const companyId = activeCompanyId(req);
+    const project = await prisma.project_project.findFirst({
+      where: { id: req.params.id, company_id: companyId },
+      select: { id: true },
+    });
+    if (!project) throw new NotFoundError('Project');
     const [entries, expenses] = await Promise.all([
-      prisma.fin_project_cost_entry.findMany({ where: { project_id: req.params.id, company_id: companyId } }),
-      prisma.project_expense.findMany({ where: { project_id: req.params.id, company_id: companyId } }),
+      prisma.fin_project_cost_entry.findMany({ where: { project_id: project.id, company_id: companyId } }),
+      prisma.project_expense.findMany({ where: { project_id: project.id, company_id: companyId } }),
     ]);
     res.json({ entries, expenses });
   } catch (err) {

@@ -12,7 +12,7 @@ import prisma from '../../config/database';
 import { CoreService } from './core.service';
 import { authenticate } from '../../middlewares/auth.middleware';
 import { createCrudRouter } from '../../utils/crud-factory';
-import { requireAdminForWrite, requireSuperAdminForWrite, requireSuperuser } from '../../middlewares/rbac.middleware';
+import { requireAdminForWrite, requireRole, requireSuperAdminForWrite, requireSuperuser } from '../../middlewares/rbac.middleware';
 import { isSuperAdmin, RoleCode } from '../../types/roles';
 import { ForbiddenError, ValidationError } from '../../utils/errors';
 import { MarbotTenantService } from '../marbot/brain/tenant/tenant.service';
@@ -492,6 +492,20 @@ coreRouter.post('/tenants/:tenantId/marbot-config/provision', authenticate, requ
 });
 
 // REST ViewSets
+const requirePrivilegedCoreDelete = (req: Request, res: Response, next: NextFunction) => {
+  if (req.method.toUpperCase() !== 'DELETE') return next();
+  return requireRole(
+    RoleCode.COMPANY_ADMIN,
+    RoleCode.FINANCE,
+    RoleCode.DIRECTOR,
+    RoleCode.PROJECT_MANAGER,
+    RoleCode.OPERATIONAL_MANAGER,
+  )(req, res, next);
+};
+
+// Generic Core CRUD has no single module assignment. Destructive access is
+// therefore restricted to privileged active roles before record lookup.
+coreRouter.use(requirePrivilegedCoreDelete);
 coreRouter.use('/companies', requireFinanceOrAdminForCompanyWrite, createCrudRouter({ modelName: 'core_company', searchFields: ['company_code', 'legal_name'] }));
 coreRouter.use('/tenants', requireSuperAdminForWrite, createCrudRouter({ modelName: 'core_tenant', searchFields: ['code', 'name'] }));
 coreRouter.use('/organizations', requireAdminForWrite, createCrudRouter({ modelName: 'core_organization', searchFields: ['organization_code', 'organization_name'] }));
