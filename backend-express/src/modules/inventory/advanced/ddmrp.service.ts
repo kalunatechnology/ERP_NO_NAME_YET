@@ -8,7 +8,7 @@
  */
 import crypto from 'crypto';
 import prisma from '../../../config/database';
-import { ValidationError } from '../../../utils/errors';
+import { NotFoundError, ValidationError } from '../../../utils/errors';
 
 export async function upsertDdmrpBuffer(input: {
   companyId: string;
@@ -22,6 +22,16 @@ export async function upsertDdmrpBuffer(input: {
   moq?: number;
 }) {
   if (!input.productId) throw new ValidationError('product_id wajib diisi.');
+  const product = await prisma.master_product.findFirst({
+    where: {
+      id: input.productId,
+      company_id: input.companyId,
+      ...(input.tenantId ? { tenant_id: input.tenantId } : {}),
+    },
+    select: { id: true },
+  });
+  if (!product) throw new NotFoundError('Product');
+
   const existing = await (prisma as any).inv_ddmrp_buffer.findFirst({
     where: {
       company_id: input.companyId,

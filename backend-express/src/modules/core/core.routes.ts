@@ -57,7 +57,7 @@ coreRouter.get('/notifications', authenticate, async (req: Request, res: Respons
 
 coreRouter.patch('/notifications/:id/read', authenticate, async (req: Request, res: Response, next: NextFunction) => {
   try {
-    await CoreService.markAsRead(req.params.id, req.user!.id);
+    await CoreService.markAsRead(req.params.id, req.user!.id, req.companyId ?? null);
     res.json({ success: true });
   } catch (err) {
     next(err);
@@ -206,7 +206,7 @@ feedShortcutRouter.get('/notifications', authenticate, async (req: Request, res:
 
 feedShortcutRouter.patch('/notifications/:id/read', authenticate, async (req: Request, res: Response, next: NextFunction) => {
   try {
-    await CoreService.markAsRead(req.params.id, req.user!.id);
+    await CoreService.markAsRead(req.params.id, req.user!.id, req.companyId ?? null);
     res.json({ success: true });
   } catch (err) {
     next(err);

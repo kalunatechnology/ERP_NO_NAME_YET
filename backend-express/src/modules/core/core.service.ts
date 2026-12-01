@@ -187,7 +187,7 @@ export class CoreService {
  */
   static async markNotificationsRead(userId: string, companyId: string | null) {
     await prisma.core_app_notification.updateMany({
-      where: { recipient_id: userId, is_read: false, ...(companyId ? { company_id: companyId } : { company_id: null }) },
+      where: { recipient_id: userId, company_id: companyId, is_read: false },
       data: { is_read: true, read_at: new Date() },
     });
     return { status: 'all notifications marked as read' };
@@ -197,7 +197,7 @@ export class CoreService {
   static async getNotifications(userId: string, companyId?: string | null, status: 'all' | 'unread' | 'read' = 'all') {
     const where: any = {
       recipient_id: userId,
-      ...(companyId ? { company_id: companyId } : {}),
+      company_id: companyId ?? null,
     };
 
     if (status === 'unread') where.is_read = false;
@@ -212,7 +212,7 @@ export class CoreService {
       prisma.core_app_notification.count({
         where: {
           recipient_id: userId,
-          ...(companyId ? { company_id: companyId } : {}),
+          company_id: companyId ?? null,
           is_read: false,
         },
       }),
@@ -222,9 +222,9 @@ export class CoreService {
   }
 
   // Menandai 1 notifikasi sudah dibuka saat diklik
-  static async markAsRead(notificationId: string, userId: string) {
+  static async markAsRead(notificationId: string, userId: string, companyId: string | null) {
     return prisma.core_app_notification.updateMany({
-      where: { id: notificationId, recipient_id: userId },
+      where: { id: notificationId, recipient_id: userId, company_id: companyId },
       data: { is_read: true, read_at: new Date() },
     });
   }
@@ -234,7 +234,7 @@ export class CoreService {
     return prisma.core_app_notification.updateMany({
       where: {
         recipient_id: userId,
-        ...(companyId ? { company_id: companyId } : {}),
+        company_id: companyId ?? null,
         is_read: false,
       },
       data: { is_read: true, read_at: new Date() },

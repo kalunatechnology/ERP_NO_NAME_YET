@@ -8,7 +8,7 @@
  */
 import { Request, Response, NextFunction } from 'express';
 import { ForbiddenError, UnauthorizedError } from '../utils/errors';
-import { isSuperAdmin, RoleCode } from '../types/roles';
+import { isSuperAdmin, parseRoleCode, RoleCode } from '../types/roles';
 import { hasModuleOverride } from '../utils/module-permissions';
 import { hasModuleAssignmentCapability, isUsableModuleAssignment } from '../utils/module-assignments';
 
@@ -146,23 +146,27 @@ export function restrictActiveRoleMutations(policy: ActiveRoleMutationPolicy) {
     if (!req.user) return next(new UnauthorizedError());
     if (isSuperAdmin(req.user.roles)) return next();
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase())) return next();
-    // Assignment-scoped requests have already been checked against the module
-    // capability for this action. Do not re-impose a legacy enum restriction.
-    if (req.moduleAccess?.accessMode === 'ASSIGNMENT') return next();
     if (hasModuleOverride(req)) return next();
 
-    const activeRole = req.user.active_role_code ?? req.user.roles[0] ?? '';
-    if (!policy.restrictedRoles.includes(activeRole)) return next();
+    const rawActiveRole = req.user.active_role_code ?? req.user.roles[0] ?? '';
+    const activeRole = parseRoleCode(String(rawActiveRole));
+    if (activeRole && policy.restrictedRoles.includes(activeRole)) {
+      const requestPath = req.originalUrl.split('?')[0] ?? req.path;
+      const allowed = (policy.allowedMutationPaths ?? []).some((rule) => {
+        if (rule instanceof RegExp) return rule.test(requestPath);
+        return rule.path.test(requestPath)
+          && (!rule.methods || rule.methods.includes(req.method.toUpperCase()));
+      });
+      if (allowed) return next();
 
-    const requestPath = req.originalUrl.split('?')[0] ?? req.path;
-    const allowed = (policy.allowedMutationPaths ?? []).some((rule) => {
-      if (rule instanceof RegExp) return rule.test(requestPath);
-      return rule.path.test(requestPath)
-        && (!rule.methods || rule.methods.includes(req.method.toUpperCase()));
-    });
-    if (allowed) return next();
+      return next(new ForbiddenError(policy.message));
+    }
 
-    return next(new ForbiddenError(policy.message));
+    // Assignment-scoped requests have already been checked against the module
+    // capability for this action. Keep this shortcut after the active-role
+    // restriction above so it cannot bypass read-only roles such as DIRECTOR.
+    if (req.moduleAccess?.accessMode === 'ASSIGNMENT') return next();
+    return next();
   };
 }
 

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { assertNoGenericLifecycleWrite, assertRecordMutable, autoFillRequiredFields } from '../src/utils/crud-factory';
-import { requireRole, requireActiveRole, requireCompanyAdmin, enforceSuperAdminReadOnly } from '../src/middlewares/rbac.middleware';
+import { requireRole, requireActiveRole, requireCompanyAdmin, enforceSuperAdminReadOnly, restrictActiveRoleMutations } from '../src/middlewares/rbac.middleware';
 import { requireFinanceRole } from '../src/middleware/sod.middleware';
 import { ProjectsService } from '../src/modules/projects/projects.service';
 import { RoleCode } from '../src/types/roles';
@@ -270,6 +270,22 @@ async function main(): Promise<void> {
       ...delegatedModule, moduleCode: 'FINANCE', allowWrite: false,
     }) as Error)?.message), /role aktif/i);
     const superAdmin = { id: 'admin', roles: [RoleCode.SUPER_ADMIN], active_role_code: RoleCode.SUPER_ADMIN };
+    const director = { id: 'director', roles: [RoleCode.DIRECTOR], active_role_code: RoleCode.DIRECTOR };
+    const assignmentAccess = { moduleCode: 'PROJECTS', accessMode: 'ASSIGNMENT', allowRead: true, allowWrite: true };
+    const directorMutationGuard = restrictActiveRoleMutations({
+      restrictedRoles: [RoleCode.DIRECTOR],
+      message: 'Role Director memiliki akses preview seluruh proyek.',
+    });
+    assert.match(
+      String(await invokeMiddleware(directorMutationGuard, director, assignmentAccess, '/api/v1/projects/boards', 'POST')),
+      /akses preview/i,
+      'Assignment-scoped module access must not bypass the active DIRECTOR read-only policy.',
+    );
+    assert.equal(
+      await invokeMiddleware(directorMutationGuard, { id: 'pm-1', roles: [RoleCode.PROJECT_MANAGER], active_role_code: RoleCode.PROJECT_MANAGER }, assignmentAccess, '/api/v1/projects/boards', 'POST'),
+      null,
+      'Assignment-scoped operational roles must still reach route-level capability checks.',
+    );
     assert.equal(await invokeMiddleware(enforceSuperAdminReadOnly, superAdmin, undefined, '/core/recent-items/track/'), null);
     assert.equal(await invokeMiddleware(enforceSuperAdminReadOnly, superAdmin, undefined, '/core/sidebar-feed/mark-read/'), null);
     assert.match(String((await invokeMiddleware(enforceSuperAdminReadOnly, superAdmin, undefined, '/projects/projects/') as Error)?.message), /hanya memiliki akses baca/i);

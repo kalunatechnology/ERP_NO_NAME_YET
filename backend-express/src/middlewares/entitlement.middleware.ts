@@ -9,7 +9,7 @@
 import { Request, Response, NextFunction } from 'express';
 import prisma from '../config/database';
 import { ForbiddenError, UnauthorizedError } from '../utils/errors';
-import { isCompanyAdmin, isSuperAdmin } from '../types/roles';
+import { isCompanyAdmin, isSuperAdmin, parseRoleCode, RoleCode } from '../types/roles';
 import { hasModuleAssignmentCapability, isUsableModuleAssignment } from '../utils/module-assignments';
 
 /**
@@ -29,7 +29,7 @@ const MODULE_ENTITLEMENT_ALIASES: Record<string, string[]> = {
 };
 
 function isSafeLegacyProjection(assignment: any): boolean {
-  const code = String(assignment.legacy_role_code || '').trim().toUpperCase().replace(/^ROLE-/, '');
+  const code = parseRoleCode(String(assignment.legacy_role_code || '').trim());
   const scope = String(assignment.data_scope || '').toUpperCase();
   const capabilities = new Set((assignment.capability_codes ?? []).map((item: unknown) => String(item).toUpperCase()));
   const has = (capability: string) => {
@@ -40,11 +40,16 @@ function isSafeLegacyProjection(assignment: any): boolean {
     if (capability === 'MANAGE_USERS' && typeof assignment.allow_manage_users === 'boolean') return assignment.allow_manage_users;
     return capabilities.has(capability) || capabilities.has(`${normalizedModule}:${capability}`);
   };
-  if (code === 'SALES') return scope === 'OWN' && has('READ');
-  if (code === 'SUPERVISOR') return scope === 'TEAM' && has('WRITE');
-  if (code === 'STAFF') return scope === 'OWN' && has('READ');
-  if (code === 'DIRECTOR') return scope === 'ALL' && has('READ');
-  if (['CRM_LEAD', 'PROJECT_MANAGER', 'OPERATIONAL_MANAGER', 'FINANCE'].includes(code)) {
+  if (code === RoleCode.SALES) return scope === 'OWN' && has('READ');
+  if (code === RoleCode.SUPERVISOR) return scope === 'TEAM' && has('WRITE');
+  if (code === RoleCode.STAFF) return scope === 'OWN' && has('READ');
+  if (code === RoleCode.DIRECTOR) return scope === 'ALL' && has('READ');
+  if (code !== null && [
+    RoleCode.CRM_LEAD,
+    RoleCode.PROJECT_MANAGER,
+    RoleCode.OPERATIONAL_MANAGER,
+    RoleCode.FINANCE,
+  ].some((roleCode) => roleCode === code)) {
     return scope === 'ALL' && has('MANAGE_USERS') && (has('APPROVE') || has('WRITE'));
   }
   return false;
@@ -175,8 +180,8 @@ export function requireModuleAccess(moduleCode: string, mode: 'read' | 'write' =
         // and cannot authorize another module's request.
         const legacyRoleCodes = [...new Set(assignments
           .filter(isSafeLegacyProjection)
-          .map((assignment: any) => String(assignment.legacy_role_code || '').trim().toUpperCase())
-          .filter(Boolean))];
+          .map((assignment: any) => parseRoleCode(String(assignment.legacy_role_code || '').trim()))
+          .filter((roleCode): roleCode is RoleCode => roleCode !== null))];
         req.user.active_role_code = legacyRoleCodes.length === 1 ? legacyRoleCodes[0] : null;
         req.user.module_role_profiles = assignments.map((assignment: any) => assignment.profile_code);
         req.user.module_access = [];
