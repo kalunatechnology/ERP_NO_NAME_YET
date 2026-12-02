@@ -582,7 +582,7 @@ export function HrPayrollTabs({ section, hrTier, financeTier }: HrPayrollTabsPro
 
           {hrTier <= 2 && (
             <div className="hr-employee-panel rounded-2xl border border-[#E2E8F0] bg-white overflow-hidden">
-              <div className="p-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-base text-[#163D64]">
                   Profil &amp; Data Upah Karyawan ({employees.length})
                 </span>
@@ -590,7 +590,7 @@ export function HrPayrollTabs({ section, hrTier, financeTier }: HrPayrollTabsPro
                   {employeeCreateOpen ? "Tutup Form" : "+ Tambah Karyawan"}
                 </button>
               </div>
-              <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 bg-[#F4FAFF] px-4 py-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-[#F4FAFF] px-4 py-2 text-xs">
                 <label htmlFor="default-overtime-rate-ops" className="font-semibold text-slate-700">Tarif lembur umum per jam</label>
                 <input id="default-overtime-rate-ops" inputMode="numeric" value={formatAmountInput(defaultOvertimeRate)} disabled={hrTier !== 1 || savingDefaultOvertimeRate} onChange={(event) => { setDefaultOvertimeRate(parseAmountInput(event.target.value)); setDefaultOvertimeRateSaveStatus("idle"); }} onBlur={() => void saveDefaultOvertimeRate()} placeholder="Tarif umum" className="hr-profile-default-rate border border-slate-200 bg-white disabled:bg-slate-100" />
                 <span className="text-slate-500">Berlaku sebagai default; tarif khusus karyawan akan menggantikannya. Kosong memakai rumus dari profil upah.</span>
@@ -631,11 +631,11 @@ export function HrPayrollTabs({ section, hrTier, financeTier }: HrPayrollTabsPro
               <div className="overflow-x-auto">
                 <table className="hr-employee-table">
                   <colgroup><col/><col/><col/><col/><col/><col/><col/><col/></colgroup>
-                  <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500"><tr><th className="whitespace-nowrap px-4 py-3">Akun</th><th className="whitespace-nowrap px-4 py-3">Nama</th><th className="whitespace-nowrap px-4 py-3">Kode</th><th className="whitespace-nowrap px-4 py-3">Status</th><th className="whitespace-nowrap px-4 py-3">Posisi / Bidang</th><th className="whitespace-nowrap px-4 py-3 text-right">Nominal gaji</th><th className="whitespace-nowrap px-4 py-3 text-right">Biaya lembur / jam</th><th className="whitespace-nowrap px-4 py-3 text-right">Aksi</th></tr></thead>
+                  <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500"><tr><th className="whitespace-nowrap px-2.5 py-2">Akun</th><th className="whitespace-nowrap px-2.5 py-2">Nama</th><th className="whitespace-nowrap px-2.5 py-2">Kode</th><th className="whitespace-nowrap px-2.5 py-2">Status</th><th className="whitespace-nowrap px-2.5 py-2">Posisi / Bidang</th><th className="whitespace-nowrap px-2.5 py-2 text-right">Nominal gaji</th><th className="whitespace-nowrap px-2.5 py-2 text-right">Biaya lembur / jam</th><th className="whitespace-nowrap px-2.5 py-2 text-right">Aksi</th></tr></thead>
                   <tbody className="divide-y divide-slate-100">
                     {employees.length === 0 ? <tr><td colSpan={8} className="p-6 text-center text-slate-500">Belum ada profil karyawan.</td></tr> : employees.map((emp) => (
                       <tr key={emp.id} className="align-middle hover:bg-slate-50/70">
-                        <td className="px-4 py-2.5">{emp.user_id ? <span className="block max-w-40 truncate text-slate-600" title={emp.linked_user?.full_name || emp.linked_user?.email || "Tertaut"}>{emp.linked_user?.full_name || emp.linked_user?.email || "Tertaut"}</span> : <select aria-label={`Tautkan akun ke ${emp.employee_name}`} value={employeeUserEdits[emp.id] ?? ""} onChange={(event) => setEmployeeUserEdits((current) => ({ ...current, [emp.id]: event.target.value }))} className="hr-profile-control hr-profile-control--account"><option value="">{employeeUserOptionsError ? "Akun gagal dimuat" : employeeUserOptions.length ? "Pilih akun" : "Tidak ada akun"}</option>{employeeUserOptions.map((account) => <option key={account.id} value={account.id}>{account.full_name} — {account.email}</option>)}</select>}</td>
+                        <td className="px-2.5 py-2.5">{emp.user_id ? <span className="block max-w-40 truncate text-slate-600" title={emp.linked_user?.full_name || emp.linked_user?.email || "Tertaut"}>{emp.linked_user?.full_name || emp.linked_user?.email || "Tertaut"}</span> : <select aria-label={`Tautkan akun ke ${emp.employee_name}`} value={employeeUserEdits[emp.id] ?? ""} onChange={(event) => setEmployeeUserEdits((current) => ({ ...current, [emp.id]: event.target.value }))} className="hr-profile-control hr-profile-control--account"><option value="">{employeeUserOptionsError ? "Akun gagal dimuat" : employeeUserOptions.length ? "Pilih akun" : "Tidak ada akun"}</option>{employeeUserOptions.map((account) => <option key={account.id} value={account.id}>{account.full_name} — {account.email}</option>)}</select>}</td>
                         <td className="px-4 py-2.5"><input aria-label={`Nama karyawan ${emp.employee_name}`} value={employeeProfileEdits[emp.id]?.name ?? emp.employee_name} onChange={(event) => setEmployeeProfileEdits((current) => ({ ...current, [emp.id]: { name: event.target.value, number: current[emp.id]?.number ?? emp.employee_number, status: current[emp.id]?.status ?? emp.employment_status } }))} className="hr-profile-control hr-profile-control--name" /></td>
                         <td className="px-4 py-2.5"><input aria-label={`Kode karyawan ${emp.employee_name}`} value={employeeProfileEdits[emp.id]?.number ?? emp.employee_number} onChange={(event) => setEmployeeProfileEdits((current) => ({ ...current, [emp.id]: { name: current[emp.id]?.name ?? emp.employee_name, number: event.target.value, status: current[emp.id]?.status ?? emp.employment_status } }))} className="hr-profile-control hr-profile-control--code" /></td>
                         <td className="px-4 py-2.5"><select aria-label={`Status karyawan ${emp.employee_name}`} value={employeeProfileEdits[emp.id]?.status ?? emp.employment_status} onChange={(event) => setEmployeeProfileEdits((current) => ({ ...current, [emp.id]: { name: current[emp.id]?.name ?? emp.employee_name, number: current[emp.id]?.number ?? emp.employee_number, status: event.target.value } }))} className="hr-profile-control hr-profile-control--status"><option value="ACTIVE">Aktif</option><option value="INACTIVE">Nonaktif</option><option value="TERMINATED">Berakhir</option></select></td>
@@ -786,7 +786,7 @@ export function HrPayrollTabs({ section, hrTier, financeTier }: HrPayrollTabsPro
 
           {hrTier === 1 && (
             <div className="hr-employee-panel rounded-2xl border border-[#E2E8F0] bg-white overflow-hidden lg:col-span-12">
-              <div className="p-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-base text-[#163D64]">
                   Profil &amp; Data Upah Karyawan ({employees.length})
                 </span>
@@ -794,7 +794,7 @@ export function HrPayrollTabs({ section, hrTier, financeTier }: HrPayrollTabsPro
                   {employeeCreateOpen ? "Tutup Form" : "+ Tambah Karyawan"}
                 </button>
               </div>
-              <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 bg-[#F4FAFF] px-4 py-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-[#F4FAFF] px-4 py-2 text-xs">
                 <label htmlFor="default-overtime-rate-lead" className="font-semibold text-slate-700">Tarif lembur umum per jam</label>
                 <input id="default-overtime-rate-lead" inputMode="numeric" value={formatAmountInput(defaultOvertimeRate)} disabled={savingDefaultOvertimeRate} onChange={(event) => { setDefaultOvertimeRate(parseAmountInput(event.target.value)); setDefaultOvertimeRateSaveStatus("idle"); }} onBlur={() => void saveDefaultOvertimeRate()} placeholder="Tarif umum" className="hr-profile-default-rate border border-slate-200 bg-white disabled:bg-slate-100" />
                 <span className="text-slate-500">Tarif khusus karyawan akan menggantikan default. Kosong memakai rumus profil upah.</span>
