@@ -41,11 +41,12 @@ export function BillingInvoiceModal({ invoice, onClose }: BillingInvoiceModalPro
       onClose={onClose}
       title={`Faktur Tagihan ${invoice.invoiceNumber}`}
       subtitle="Pratinjau dokumen invoice resmi hasil billing termin klien"
-      size="2xl"
+      size="invoice"
+      panelClassName="max-h-[98vh] rounded-[20px]"
     >
       <div className="finance-scope flex flex-col gap-5 text-xs text-text-primary">
         {/* Invoice Paper */}
-        <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-xs flex flex-col gap-5 print:border-0 print:shadow-none">
+        <div className="rounded-[22px] border border-gray-200 bg-white p-6 shadow-xs flex flex-col gap-5 print:border-0 print:shadow-none">
           {/* Top Header */}
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-gray-200 pb-4">
             <div>
@@ -58,10 +59,10 @@ export function BillingInvoiceModal({ invoice, onClose }: BillingInvoiceModalPro
                 {invoice.projectCode ? ` (${invoice.projectCode})` : ""}
               </p>
             </div>
-            <div className="text-right">
+            <div className="w-full max-w-[320px] pt-3 text-center sm:text-left">
               <div className="text-xs font-semibold text-text-secondary uppercase tracking-wider">No. Faktur</div>
               <div className="mt-0.5 text-base font-bold text-text-primary">{invoice.invoiceNumber}</div>
-              <div className="mt-2 flex items-center justify-end gap-1.5">
+              <div className="mt-2 flex items-center justify-center gap-1.5 sm:justify-start">
                 <span className={cn("badge text-[10px] font-semibold py-0.5 px-2", getStatusColor(invoice.status))}>
                   {invoice.status}
                 </span>
@@ -79,7 +80,7 @@ export function BillingInvoiceModal({ invoice, onClose }: BillingInvoiceModalPro
           </div>
 
           {/* Bill To & Dates */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl bg-slate-50/80 p-4 border border-slate-200/70">
+          <div className="grid grid-cols-1 gap-4 rounded-[24px] border border-slate-200/70 bg-slate-50/80 p-4 sm:grid-cols-[minmax(0,1fr)_auto]">
             <div>
               <span className="text-[10px] font-semibold uppercase tracking-wider text-text-secondary block">
                 Ditagihkan Kepada
@@ -91,7 +92,7 @@ export function BillingInvoiceModal({ invoice, onClose }: BillingInvoiceModalPro
                 </span>
               )}
             </div>
-            <div className="grid grid-cols-2 gap-2 text-xs sm:text-right">
+            <div className="grid min-w-[260px] grid-cols-2 gap-2 text-xs sm:text-right">
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-text-secondary block">
                   Tanggal Faktur

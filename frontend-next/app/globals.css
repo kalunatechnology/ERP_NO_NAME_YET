@@ -2,6 +2,91 @@
 @tailwind components;
 @tailwind utilities;
 
+/* HR sizing tokens: one scoped source of truth, scaled from φ = 1.618. */
+.hr-payroll-scope {
+  --hr-control-height: 44px;
+  --hr-row-height: 71px; /* 44px × φ, rounded to a whole pixel. */
+  --hr-account-control-width: 240px;
+  --hr-name-control-width: 220px;
+  --hr-code-control-width: 136px; /* 220px ÷ φ, rounded to a whole pixel. */
+  --hr-status-control-width: 110px;
+  --hr-position-control-width: 260px;
+  --hr-salary-control-width: 161px; /* 260px ÷ φ, rounded to a whole pixel. */
+  --hr-overtime-control-width: 180px;
+}
+.hr-payroll-scope .hr-employee-panel thead {
+  background: #f7f9fc;
+}
+.hr-payroll-scope .hr-employee-table tbody tr {
+  height: var(--hr-row-height);
+  border-bottom: 1px solid #edf1f6;
+}
+.hr-payroll-scope .hr-employee-table thead th {
+  height: 50px;
+}
+.hr-payroll-scope .hr-employee-table tbody td {
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+.hr-payroll-scope .hr-profile-control {
+  box-sizing: border-box;
+  height: var(--hr-control-height);
+  border-color: #dce5f0;
+  background-color: #fff;
+  padding-left: 14px;
+  padding-right: 14px;
+  color: #0b2540;
+  border-radius: 9999px;
+}
+.hr-payroll-scope .hr-profile-control--account {
+  width: var(--hr-account-control-width);
+  border-color: #f7d873;
+  background-color: #fffbeb;
+}
+.hr-payroll-scope .hr-profile-control--name { width: var(--hr-name-control-width); }
+.hr-payroll-scope .hr-profile-control--code { width: var(--hr-code-control-width); }
+.hr-payroll-scope .hr-profile-control--status { width: var(--hr-status-control-width); }
+.hr-payroll-scope .hr-profile-control--position { width: var(--hr-position-control-width); }
+.hr-payroll-scope .hr-profile-control--salary { width: var(--hr-salary-control-width); }
+.hr-payroll-scope .hr-profile-control--overtime { width: var(--hr-overtime-control-width); }
+.hr-payroll-scope .hr-profile-default-rate {
+  box-sizing: border-box;
+  width: 220px;
+  height: var(--hr-control-height);
+  border-radius: 9999px;
+  padding-inline: 16px;
+}
+.hr-payroll-scope .hr-profile-add-button {
+  height: 38px;
+  border-radius: 9999px;
+  padding-inline: 16px;
+}
+.hr-payroll-scope .hr-employee-table tbody select:has(option[value=""]:checked) {
+  border-color: #f7d873;
+  background-color: #fffbeb;
+}
+.hr-payroll-scope .hr-employee-table tbody td:last-child button:first-child {
+  background-color: #0876cd;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+.hr-payroll-scope .hr-employee-table {
+  width: 100%;
+  min-width: 1781px;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 12px;
+}
+.hr-payroll-scope .hr-employee-table col:nth-child(1) { width: 285px; }
+.hr-payroll-scope .hr-employee-table col:nth-child(2) { width: 250px; }
+.hr-payroll-scope .hr-employee-table col:nth-child(3) { width: 176px; }
+.hr-payroll-scope .hr-employee-table col:nth-child(4) { width: 162px; }
+.hr-payroll-scope .hr-employee-table col:nth-child(5) { width: 318px; }
+.hr-payroll-scope .hr-employee-table col:nth-child(6) { width: 200px; }
+.hr-payroll-scope .hr-employee-table col:nth-child(7) { width: 220px; }
+.hr-payroll-scope .hr-employee-table col:nth-child(8) { width: 170px; }
+
 /* ── Base ────────────────────────────────────────── */
 @layer base {
   :root {

@@ -18,7 +18,8 @@ interface ModalProps {
   subtitle?: string;
   children: ReactNode;
   maxWidth?: "sm" | "md" | "lg" | "xl" | "2xl" | "3xl" | "4xl" | "5xl" | "full";
-  size?: "sm" | "md" | "lg" | "xl" | "2xl" | "3xl" | "4xl" | "5xl" | "full";
+  size?: "sm" | "md" | "lg" | "xl" | "2xl" | "3xl" | "4xl" | "5xl" | "full" | "invoice";
+  panelClassName?: string;
   placement?: "dialog" | "drawer";
 }
 
@@ -36,6 +37,7 @@ export function Modal({
   subtitle,
   children,
   maxWidth,
+  panelClassName,
   size = "lg",
   placement = "dialog",
 }: ModalProps) {
@@ -90,6 +92,7 @@ export function Modal({
     "4xl": "max-w-4xl",
     "5xl": "max-w-5xl",
     full: "max-w-full",
+    invoice: "max-w-[756px]",
   }[effectiveMaxWidth] || "max-w-lg";
 
   return (
@@ -108,6 +111,7 @@ export function Modal({
         className={cn(
           "relative w-full bg-white rounded-2xl shadow-2xl border border-[#E2E8F0] overflow-hidden z-10 flex flex-col max-h-[92vh] animate-in fade-in zoom-in-95 duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]",
           maxWidthClasses,
+          panelClassName,
           placement === "drawer" && "max-h-none rounded-none sm:rounded-l-2xl"
         )}
         role="dialog"
