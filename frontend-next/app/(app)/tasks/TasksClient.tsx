@@ -18,6 +18,7 @@ import { StaffOvertimeSummary } from "@/components/staff/StaffOvertimeSummary";
 import { compareTaskOutput, outputReviewLabel } from "@/lib/tasks/output-comparison";
 import { personalDailyTaskRecords, personalDailyTaskSummary } from "@/lib/tasks/personal-workspace";
 import { WeeklyTaskManagement } from "@/components/tasks/WeeklyTaskManagement";
+import { creationWeeklyPeriod } from "@/lib/weekly-dashboard";
 import { DailyTaskBoard } from "@/components/tasks/DailyTaskBoard";
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { TablePagination, TableSearchBar } from "@/components/ui/TablePagination";
@@ -257,6 +258,7 @@ function NewDailyTaskModal({
   const [outputTarget, setOutputTarget] = useState("");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const currentWeek = creationWeeklyPeriod();
 
   const selectedProject = useMemo(() => {
     return projects.find(p => String(p.id) === String(projectId));
@@ -269,6 +271,9 @@ function NewDailyTaskModal({
       (m.weekly_tasks || m.weekly_plans || []).forEach(w => {
         if (String(w.assignee_id ?? "") !== currentUserId) return;
         if (['PENDING_APPROVAL', 'REJECTED'].includes(w.status)) return;
+        const startDate = normalizeDateKey(w.start_date);
+        const endDate = normalizeDateKey(w.end_date);
+        if (!startDate || !endDate || startDate > currentWeek.end || endDate < currentWeek.start) return;
         list.push({
           id: w.id,
           label: `${m.name || m.title || "Main Task"} — W#${w.week_number || 1}${w.target_description ? `: ${w.target_description}` : ""}`,
@@ -276,7 +281,7 @@ function NewDailyTaskModal({
       });
     });
     return list;
-  }, [selectedProject, currentUserId]);
+  }, [selectedProject, currentUserId, currentWeek.start, currentWeek.end]);
 
   useEffect(() => {
     const selectedStillAvailable = weeklyOptions.some(option => String(option.id) === String(weeklyTaskId));
@@ -366,7 +371,7 @@ function NewDailyTaskModal({
               disabled={!projectId || weeklyOptions.length === 0}
               value={weeklyTaskId}
               onChange={(val) => setWeeklyTaskId(val)}
-              placeholder={!projectId ? "Pilih proyek terlebih dahulu" : weeklyOptions.length === 0 ? "Belum ada Weekly Target milik Anda yang disetujui" : "— Pilih Target Mingguan —"}
+              placeholder={!projectId ? "Pilih proyek terlebih dahulu" : weeklyOptions.length === 0 ? "Belum ada Weekly Target aktif minggu ini" : "— Pilih Target Mingguan —"}
               searchPlaceholder="Cari target mingguan..."
               options={weeklyOptions.map(w => ({
                 value: String(w.id),
@@ -375,7 +380,7 @@ function NewDailyTaskModal({
             />
             {projectId && weeklyOptions.length === 0 && (
               <p className="mt-1 text-2xs text-amber-700">
-                Proyek tersedia, tetapi Anda belum memiliki Weekly Target yang disetujui di proyek ini. Ajukan atau tunggu persetujuan Target Mingguan sebelum membuat Daily Task.
+                Proyek tersedia, tetapi belum ada Weekly Target aktif minggu ini. Weekly lama tetap ada di tracker PM; minta PM menjadwalkan ulang bila target perlu dilanjutkan.
               </p>
             )}
           </div>

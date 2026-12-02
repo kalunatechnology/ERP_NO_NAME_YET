@@ -39,6 +39,7 @@ export function WeeklyTaskManagement({ projects, userId, userName, canSubmit, lo
   const [creating, setCreating] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [scope, setScope] = useState<"personal" | "team">("personal");
+  const [personalView, setPersonalView] = useState<"current" | "history">("current");
   const [teamProjects, setTeamProjects] = useState<Project[]>([]);
   const [teamLoading, setTeamLoading] = useState(false);
   const [teamError, setTeamError] = useState("");
@@ -48,6 +49,8 @@ export function WeeklyTaskManagement({ projects, userId, userName, canSubmit, lo
   const [preferencesReady, setPreferencesReady] = useState(false);
   const [assigneeFilter, setAssigneeFilter] = useState("");
   const alive = useRef(true);
+  const activePeriod = scope === "team" || personalView === "history" ? period : calendar.currentPeriod;
+  const canSelectPeriod = scope === "team" || personalView === "history";
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const preferenceKey = `erp.weekly-view:${contextKey}`;
   useEffect(() => {
@@ -85,10 +88,21 @@ export function WeeklyTaskManagement({ projects, userId, userName, canSubmit, lo
   async function refresh() { await Promise.all([onRefresh(), ...(scope === "team" ? [refreshTeam()] : [])]); }
   const records = useMemo(() => scope === "team" ? weeklyTargetRecords(teamProjects) : personalWeeklyTargets(projects, userId), [projects, teamProjects, userId, scope]);
   const creationProjects = useMemo(() => !canSubmit ? [] : scope === "personal" ? weeklyCreationProjects(projects, userId) : teamProjects.filter(project => authorities[String(project.id)]?.can_manage_weekly_tasks).map(project => ({ ...project, main_tasks: (project.main_tasks || []).filter(main => main.assignments?.length) })).filter(project => project.main_tasks.length), [projects, teamProjects, userId, canSubmit, scope, authorities]);
-  const filtered = useMemo(() => period ? sortWeeklyTargets(filterWeeklyTargets(records, { query, projectId, period, group: groupFilter, today }).filter(record => !assigneeFilter || record.assigneeId === assigneeFilter), sort, order) : [], [records, query, projectId, period, groupFilter, today, assigneeFilter, sort, order]);
-  const selected = records.find(record => record.id === selectedId);
-  const projectOptions = (scope === "team" ? teamProjects : projects).filter(project => records.some(record => record.projectId === String(project.id)));
-  const assignees = Array.from(new Map(records.map(record => [record.assigneeId, record.assigneeName])).entries());
+  const periodRecords = useMemo(() => {
+    if (!activePeriod) return [];
+    if (scope === "personal" && personalView === "current") return records.filter(record => record.startDate && record.endDate
+      && record.startDate <= activePeriod.end && record.endDate >= activePeriod.start);
+    return filterWeeklyTargets(records, { query: "", projectId: "", period: activePeriod, group: "", today });
+  }, [records, activePeriod, scope, personalView, today]);
+  const visibleRecords = scope === "team" ? records : periodRecords;
+  const filtered = useMemo(() => activePeriod ? sortWeeklyTargets(filterWeeklyTargets(visibleRecords, { query, projectId, period: activePeriod, group: groupFilter, today }).filter(record => !assigneeFilter || record.assigneeId === assigneeFilter), sort, order) : [], [visibleRecords, query, projectId, activePeriod, groupFilter, today, assigneeFilter, sort, order]);
+  const selected = periodRecords.find(record => record.id === selectedId);
+  const selectedPermissions = selected ? weeklyPermissions(selected, userId, authorities[selected.projectId], canSubmit) : null;
+  const detailPermissions = selectedPermissions && scope === "personal" && personalView === "history" && Boolean(activePeriod && activePeriod.end < today)
+    ? { ...selectedPermissions, canCreateDaily: false }
+    : selectedPermissions;
+  const projectOptions = (scope === "team" ? teamProjects : projects).filter(project => visibleRecords.some(record => record.projectId === String(project.id)));
+  const assignees = Array.from(new Map(visibleRecords.map(record => [record.assigneeId, record.assigneeName])).entries());
   const weekCounts = useMemo(() => {
     const map: Record<number, number> = {};
     calendar.periods.forEach(p => { map[p.week] = 0; });
@@ -108,10 +122,10 @@ export function WeeklyTaskManagement({ projects, userId, userName, canSubmit, lo
     setOrder(moveWeeklyCard(sortWeeklyTargets(records, sort, order), source, target.id, today)); setSort("manual");
   }
   const stats = [
-    { label: scope === "team" ? "Weekly Target tim proyek" : "Weekly Target saya", value: records.length, icon: Target, color: "text-brand-deep-green" },
-    { label: "Menunggu persetujuan", value: records.filter(record => weeklyGroup(record, today) === "PENDING_APPROVAL").length, icon: CalendarDays, color: "text-amber-700" },
-    { label: "Sedang berjalan", value: records.filter(record => weeklyGroup(record, today) === "IN_PROGRESS").length, icon: Columns3, color: "text-blue-600" },
-    { label: "Target selesai", value: records.filter(record => weeklyGroup(record, today) === "COMPLETED").length, icon: CheckCircle2, color: "text-indigo-600" },
+    { label: scope === "team" ? "Weekly Target tim proyek" : personalView === "history" ? "Weekly Target saya" : "Weekly Target minggu ini", value: periodRecords.length, icon: Target, color: "text-brand-deep-green" },
+    { label: "Menunggu persetujuan", value: periodRecords.filter(record => weeklyGroup(record, today) === "PENDING_APPROVAL").length, icon: CalendarDays, color: "text-amber-700" },
+    { label: "Sedang berjalan", value: periodRecords.filter(record => weeklyGroup(record, today) === "IN_PROGRESS").length, icon: Columns3, color: "text-blue-600" },
+    { label: "Target selesai", value: periodRecords.filter(record => weeklyGroup(record, today) === "COMPLETED").length, icon: CheckCircle2, color: "text-indigo-600" },
   ];
 
   return <section className="flex min-w-0 flex-col gap-5" aria-labelledby="weekly-management-title">
@@ -120,11 +134,12 @@ export function WeeklyTaskManagement({ projects, userId, userName, canSubmit, lo
       <button type="button" onClick={() => setCreating(true)} disabled={loading || teamLoading || !creationProjects.length} className="btn-primary gap-2 text-xs disabled:cursor-not-allowed disabled:opacity-50"><Plus size={16} /> Buat Weekly Target</button>
     </div>
 
-    {canViewTeam && <div className="flex flex-wrap items-center gap-2" aria-label="Cakupan Weekly Target">
-      <button type="button" aria-pressed={scope === "personal"} onClick={() => { setScope("personal"); setProjectId(""); setAssigneeFilter(""); setSelectedId(null); setTeamError(""); }} className={cn("rounded-xl border px-4 py-2 text-xs font-semibold", scope === "personal" ? "border-blue-200 bg-blue-50 text-brand-deep-green" : "border-gray-200 bg-white text-text-secondary")}>Milik saya</button>
-      <button type="button" aria-pressed={scope === "team"} onClick={() => { setScope("team"); setProjectId(""); setAssigneeFilter(""); setSelectedId(null); void refreshTeam(); }} className={cn("rounded-xl border px-4 py-2 text-xs font-semibold", scope === "team" ? "border-blue-200 bg-blue-50 text-brand-deep-green" : "border-gray-200 bg-white text-text-secondary")}>Tim proyek</button>
-      <span className="text-[11px] text-text-secondary">Target tim dari proyek yang dapat Anda review.</span>
-    </div>}
+    <div className="flex flex-wrap items-center gap-2" aria-label="Cakupan Weekly Target">
+      <button type="button" aria-pressed={scope === "personal" && personalView === "current"} onClick={() => { setScope("personal"); setPersonalView("current"); setProjectId(""); setAssigneeFilter(""); setSelectedId(null); setTeamError(""); }} className={cn("rounded-xl border px-4 py-2 text-xs font-semibold", scope === "personal" && personalView === "current" ? "border-blue-200 bg-blue-50 text-brand-deep-green" : "border-gray-200 bg-white text-text-secondary")}>Minggu ini</button>
+      <button type="button" aria-pressed={scope === "personal" && personalView === "history"} onClick={() => { setScope("personal"); setPersonalView("history"); setProjectId(""); setAssigneeFilter(""); setSelectedId(null); setTeamError(""); calendar.reset(); }} className={cn("rounded-xl border px-4 py-2 text-xs font-semibold", scope === "personal" && personalView === "history" ? "border-blue-200 bg-blue-50 text-brand-deep-green" : "border-gray-200 bg-white text-text-secondary")}>Riwayat saya</button>
+      {canViewTeam && <button type="button" aria-pressed={scope === "team"} onClick={() => { setScope("team"); setProjectId(""); setAssigneeFilter(""); setSelectedId(null); void refreshTeam(); }} className={cn("rounded-xl border px-4 py-2 text-xs font-semibold", scope === "team" ? "border-blue-200 bg-blue-50 text-brand-deep-green" : "border-gray-200 bg-white text-text-secondary")}>Tracker &amp; arsip PM</button>}
+      {scope === "team" ? <span className="text-[11px] text-text-secondary">Semua periode proyek tetap tersedia untuk pelacakan PM.</span> : personalView === "history" ? <span className="text-[11px] text-text-secondary">Riwayat ini hanya menampilkan Weekly Target yang ditugaskan kepada Anda.</span> : <span className="text-[11px] text-text-secondary">Weekly Target minggu ini; riwayat pribadi tersedia di Riwayat saya.</span>}
+    </div>
     <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">{stats.map(({ label, value, icon: Icon, color }) => <div key={label} className="card flex items-center justify-between gap-3 rounded-2xl px-4 py-4"><div><p className="text-[11px] text-text-secondary">{label}</p><p className={cn("mt-2 text-2xl font-bold", color)}>{loading ? "—" : value}</p></div><span className={cn("rounded-xl bg-bg-light p-2.5", color)}><Icon size={19} /></span></div>)}</div>
 
     {!loading && !loadError && !creationProjects.length && <div className="flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50/60 p-4 text-xs leading-5 text-text-secondary"><CircleHelp size={17} className="mt-0.5 shrink-0 text-brand-green" /><p>{canSubmit ? "Untuk membuat Weekly Target, Anda perlu ditugaskan pada Main Task. Assignment tersebut akan menentukan proyek dan Main Task yang bisa dipilih." : "Role aktif Anda dapat melihat target. Gunakan role operasional yang sesuai untuk mengajukan Weekly Target."}</p></div>}
@@ -132,7 +147,7 @@ export function WeeklyTaskManagement({ projects, userId, userName, canSubmit, lo
     <div className="card min-w-0 overflow-hidden rounded-2xl">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-4 py-3">
         <div className="flex gap-1 rounded-xl bg-gray-100 p-1" aria-label="Tampilan Weekly Target">{[{ id: "table", label: "Daftar", icon: LayoutList }, { id: "board", label: "Board", icon: Columns3 }].map(({ id, label, icon: Icon }) => <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id as "table" | "board")} className={cn("flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition", view === id ? "bg-white text-brand-deep-green shadow-sm" : "text-text-secondary hover:bg-white/50")}><Icon size={15} />{label}</button>)}</div>
-        <span className="flex items-center gap-2 text-xs text-text-secondary"><span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-light-green text-[10px] font-bold text-brand-deep-green">{userName.slice(0, 1).toUpperCase()}</span>{userName}<span className="rounded-full bg-gray-100 px-2 py-1 text-[10px]">{scope === "team" ? "Tim proyek" : "Milik saya"}</span></span>
+        <span className="flex items-center gap-2 text-xs text-text-secondary"><span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-light-green text-[10px] font-bold text-brand-deep-green">{userName.slice(0, 1).toUpperCase()}</span>{userName}<span className="rounded-full bg-gray-100 px-2 py-1 text-[10px]">{scope === "team" ? "Tracker PM" : personalView === "history" ? "Riwayat pribadi" : "Milik saya"}</span></span>
       </div>
       <div className="flex flex-wrap items-center gap-3 p-4">
         <label className="relative min-w-[180px] flex-1"><span className="sr-only">Cari Weekly Target</span><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary" /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Cari target, proyek, atau Main Task..." className="h-10 w-full rounded-xl border border-gray-200 bg-white pl-9 pr-3 text-xs outline-none focus:border-brand-green" /></label>
@@ -151,8 +166,10 @@ export function WeeklyTaskManagement({ projects, userId, userName, canSubmit, lo
           />
         </div>
         <label><span className="sr-only">Filter status Weekly Target</span><select value={groupFilter} onChange={event => setGroupFilter(event.target.value)} className="h-10 rounded-xl border border-gray-200 bg-white px-3 text-xs outline-none focus:border-brand-green"><option value="">Semua status</option>{WEEKLY_GROUPS.map(group => <option key={group.id} value={group.id}>{group.label}</option>)}</select></label>
-        <label className="flex items-center gap-2 text-[11px] text-text-secondary">Bulan<input aria-label="Bulan Weekly Target" type="month" required value={calendar.month} onChange={event => calendar.changeMonth(event.target.value)} className="h-10 min-w-0 rounded-xl border border-gray-200 bg-white px-3 text-xs outline-none focus:border-brand-green" /></label>
-        <label className="flex items-center gap-2 text-[11px] text-text-secondary">Weekly<select aria-label="Weekly dalam bulan" value={period ? calendar.week : ""} disabled={calendar.loading || Boolean(calendar.error)} onChange={event => calendar.setWeek(Number(event.target.value))} className="h-10 rounded-xl border border-gray-200 bg-white px-3 text-xs disabled:opacity-50">{!period && <option value="">Memuat periode...</option>}{calendar.periods.map(item => <option key={item.id} value={item.week}>Weekly {item.week} ({formatDate(item.start)} – {formatDate(item.end)})</option>)}</select></label>
+        {canSelectPeriod ? <>
+          <label className="flex items-center gap-2 text-[11px] text-text-secondary">Bulan<input aria-label="Bulan Weekly Target" type="month" required value={calendar.month} onChange={event => calendar.changeMonth(event.target.value)} className="h-10 min-w-0 rounded-xl border border-gray-200 bg-white px-3 text-xs outline-none focus:border-brand-green" /></label>
+          <label className="flex items-center gap-2 text-[11px] text-text-secondary">Weekly<select aria-label="Weekly dalam bulan" value={period ? calendar.week : ""} disabled={calendar.loading || Boolean(calendar.error)} onChange={event => calendar.setWeek(Number(event.target.value))} className="h-10 rounded-xl border border-gray-200 bg-white px-3 text-xs disabled:opacity-50">{!period && <option value="">Memuat periode...</option>}{calendar.periods.map(item => <option key={item.id} value={item.week}>Weekly {item.week} ({formatDate(item.start)} – {formatDate(item.end)})</option>)}</select></label>
+        </> : activePeriod && <span className="rounded-lg bg-brand-light-green px-3 py-2 text-[11px] font-semibold text-brand-deep-green">Fokus minggu ini: {formatDate(activePeriod.start)} – {formatDate(activePeriod.end)}</span>}
         {scope === "team" && (
           <div className="min-w-[180px] max-w-[240px]">
             <span className="sr-only">Filter PIC Weekly Target</span>
@@ -169,8 +186,8 @@ export function WeeklyTaskManagement({ projects, userId, userName, canSubmit, lo
         <label><span className="sr-only">Urutkan Weekly Target</span><select value={sort} onChange={event => setSort(event.target.value)} className="h-10 rounded-xl border border-gray-200 bg-white px-3 text-xs"><option value="due">Deadline terdekat</option><option value="title">Nama target</option><option value="progress">Progres tertinggi</option><option value="manual">Urutan kartu saya</option></select></label>
         <button type="button" onClick={() => { setQuery(""); setProjectId(""); calendar.reset(); setGroupFilter(""); setAssigneeFilter(""); }} className="flex items-center gap-1 text-xs font-semibold text-brand-green"><X size={13} /> Reset filter</button>
       </div>
-      <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 px-4 py-2.5" aria-label="Navigasi Cepat Mingguan">
-        <span className="text-[11px] font-semibold text-text-secondary">Pilih Minggu:</span>
+      {canSelectPeriod ? <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 px-4 py-2.5" aria-label="Navigasi Cepat Mingguan">
+        <span className="text-[11px] font-semibold text-text-secondary">{scope === "team" ? "Pilih Minggu:" : "Riwayat mingguan saya:"}</span>
         {calendar.periods.map(item => {
           const isSelected = period?.week === item.week;
           return (
@@ -193,14 +210,14 @@ export function WeeklyTaskManagement({ projects, userId, userName, canSubmit, lo
             </button>
           );
         })}
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 px-4 py-2.5 text-[11px] text-text-secondary"><span>{calendar.error ? "Periode belum tersedia" : loading || calendar.loading ? "Memuat target..." : `${filtered.length} target ditampilkan`}</span>{period && <span aria-label="Rentang Weekly terpilih" className="font-semibold text-brand-deep-green">Weekly {period.week}: {formatDate(period.start)} – {formatDate(period.end)} · Berdasarkan tanggal pelaksanaan</span>}<span>Progres mengikuti Daily Task</span></div>
-      <p className="px-4 pb-3 text-[11px] text-text-secondary">Weekly pada filter mengikuti kalender bulanan. W# pada target mengikuti urutan Main Task proyek.</p>
+      </div> : <div className="border-t border-gray-100 px-4 py-2.5 text-[11px] font-medium text-text-secondary">Riwayat Weekly pribadi bisa dibuka kapan saja melalui Riwayat saya.</div>}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 px-4 py-2.5 text-[11px] text-text-secondary"><span>{calendar.error ? "Periode belum tersedia" : loading || calendar.loading ? "Memuat target..." : `${filtered.length} target ditampilkan`}</span>{activePeriod && <span aria-label="Rentang Weekly terpilih" className="font-semibold text-brand-deep-green">Weekly {activePeriod.week}: {formatDate(activePeriod.start)} – {formatDate(activePeriod.end)} · Berdasarkan tanggal pelaksanaan</span>}<span>Progres mengikuti Daily Task</span></div>
+      <p className="px-4 pb-3 text-[11px] text-text-secondary">{scope === "team" ? "Tracker PM mengikuti kalender bulanan. W# pada target mengikuti urutan Main Task proyek." : personalView === "history" ? "Riwayat menampilkan target milik Anda saja, terlepas dari tier pengelolaan proyek." : "Fokus personal dibatasi pada periode aktif. Riwayat pribadi tetap dapat dibuka kapan saja."}</p>
     </div>
 
     {calendar.error && <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-800"><span>{calendar.error}</span><button type="button" onClick={calendar.retry} className="shrink-0 font-semibold underline">Coba muat periode</button></div>}
 
-    {calendar.error ? null : (loadError || teamError) ? <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">{loadError || teamError}</div> : (loading || teamLoading || calendar.loading) ? <div className="space-y-3" aria-busy="true">{[1, 2, 3].map(index => <div key={index} className="card h-28 animate-pulse rounded-2xl bg-gray-50" />)}</div> : !filtered.length ? <div className="card flex flex-col items-center rounded-2xl px-5 py-14 text-center"><span className="mb-4 rounded-2xl bg-brand-light-green p-4 text-brand-green"><Target size={30} /></span><h3 className="text-base font-bold text-text-primary">{records.length ? "Tidak ada target yang sesuai filter" : "Mulai rencanakan minggu Anda"}</h3><p className="mt-2 max-w-md text-xs leading-6 text-text-secondary">{records.length ? "Coba proyek, tanggal, atau status lain untuk menemukan target Anda." : "Pilih proyek dan Main Task yang ditugaskan kepada Anda, lalu tentukan hasil yang ingin dicapai minggu ini."}</p>{creationProjects.length > 0 && <button type="button" onClick={() => setCreating(true)} className="btn-primary mt-5 gap-2 text-xs"><Plus size={15} />Buat Weekly Target</button>}</div> : view === "table" ? <div className="space-y-5">{WEEKLY_GROUPS.map(group => {
+    {calendar.error ? null : (loadError || teamError) ? <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">{loadError || teamError}</div> : (loading || teamLoading || calendar.loading) ? <div className="space-y-3" aria-busy="true">{[1, 2, 3].map(index => <div key={index} className="card h-28 animate-pulse rounded-2xl bg-gray-50" />)}</div> : !filtered.length ? <div className="card flex flex-col items-center rounded-2xl px-5 py-14 text-center"><span className="mb-4 rounded-2xl bg-brand-light-green p-4 text-brand-green"><Target size={30} /></span><h3 className="text-base font-bold text-text-primary">{periodRecords.length ? "Tidak ada target yang sesuai filter" : scope === "team" ? "Belum ada target pada minggu ini" : personalView === "history" ? "Belum ada Weekly Target pada periode ini" : "Belum ada Weekly Target minggu ini"}</h3><p className="mt-2 max-w-md text-xs leading-6 text-text-secondary">{periodRecords.length ? "Coba proyek, tanggal, atau status lain untuk menemukan target Anda." : scope === "team" ? "Target dari periode lain tetap tersimpan dan dapat dibuka melalui pemilih bulan dan minggu." : personalView === "history" ? "Tidak ada target milik Anda pada periode terpilih. Pilih bulan atau minggu lain untuk memeriksa riwayat pribadi." : "Riwayat Weekly Target milik Anda dapat dibuka melalui Riwayat saya."}</p>{creationProjects.length > 0 && <button type="button" onClick={() => setCreating(true)} className="btn-primary mt-5 gap-2 text-xs"><Plus size={15} />Buat Weekly Target</button>}</div> : view === "table" ? <div className="space-y-5">{WEEKLY_GROUPS.map(group => {
       const rows = filtered.filter(record => weeklyGroup(record, today) === group.id);
       if (!rows.length) return null;
       return <div key={group.id} className="min-w-0"><button type="button" aria-expanded={!collapsed[group.id]} onClick={() => setCollapsed(previous => ({ ...previous, [group.id]: !previous[group.id] }))} className="mb-3 flex items-center gap-2 text-sm font-bold" style={{ color: group.color }}>{collapsed[group.id] ? <ChevronRight size={17} /> : <ChevronDown size={17} />}<span className="h-2 w-2 rounded-full" style={{ background: group.color }} />{group.label}<span className="ml-1 text-xs font-normal text-text-secondary">{rows.length} target</span></button>{!collapsed[group.id] && <div className="overflow-hidden rounded-xl border border-gray-200 border-l-[4px] bg-white" style={{ borderLeftColor: group.color }}><div className="overflow-x-auto"><table className="w-full min-w-[960px] text-left text-xs"><thead className="border-b border-gray-200 bg-gray-50 text-[10px] uppercase tracking-wide text-text-secondary"><tr><th className="min-w-[280px] px-4 py-3 font-semibold">Weekly Target</th><th className="min-w-[200px] px-4 py-3 font-semibold">Proyek & Main Task</th><th className="px-4 py-3 font-semibold">Periode Pelaksanaan</th><th className="min-w-[150px] px-4 py-3 font-semibold">Status</th><th className="min-w-[150px] px-4 py-3 font-semibold">Progres</th><th className="px-4 py-3 font-semibold"><span className="sr-only">Aksi</span></th></tr></thead><tbody>{rows.map(record => <tr key={record.id} className="border-b border-gray-100 last:border-0 hover:bg-blue-50/30"><td className="px-4 py-4"><div className="mb-1 flex flex-wrap items-center gap-1.5"><span className="rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-brand-deep-green">{record.calendarWeekLabel || (period ? `Weekly ${period.week}` : "Weekly")}</span><span className="rounded-md bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-text-secondary">{record.sequenceLabel || `Target #${record.weeklyTask.week_number}`} ({record.sequenceCode || `W#${record.weeklyTask.week_number}`})</span></div><button type="button" onClick={() => setSelectedId(record.id)} className="max-w-[360px] text-left font-semibold leading-5 text-text-primary hover:text-brand-green">{record.weeklyTask.target_description || record.weeklyTask.target_output || "Target mingguan"}</button><p className="mt-1.5 text-[11px] text-text-secondary">PIC: <span className="font-semibold text-text-primary">{record.assigneeName}</span></p></td><td className="px-4 py-4"><p className="font-semibold text-brand-deep-green">{record.projectCode}</p><p className="mt-0.5 max-w-[200px] truncate text-xs font-semibold text-text-primary" title={record.projectName}>{record.projectName}</p><p className="mt-1 text-[11px] text-text-secondary">{record.mainTaskName}</p></td><td className="whitespace-nowrap px-4 py-4 text-[11px] text-text-secondary"><span className="inline-block rounded-md bg-[#F4F8FF] px-2 py-0.5 text-[10px] font-bold text-brand-deep-green">{record.calendarWeekLabel || (period ? `Weekly ${period.week}` : "Weekly")} ({record.calendarMonth || calendar.month})</span><p className="mt-1 font-medium text-text-primary">{record.startDate ? formatDate(record.startDate) : "—"}</p><span className="inline-block text-[10px] text-text-secondary">– {record.endDate ? formatDate(record.endDate) : "—"}</span></td><td className="px-4 py-4"><Status record={record} today={today} /></td><td className="px-4 py-4"><Progress record={record} /></td><td className="px-4 py-4"><button type="button" aria-label={`Buka target ${record.weeklyTask.target_description || record.code}`} onClick={() => setSelectedId(record.id)} className="rounded-lg p-2 text-text-secondary hover:bg-brand-light-green hover:text-brand-green"><ArrowRight size={16} /></button></td></tr>)}</tbody></table></div></div>}</div>;
@@ -210,7 +227,7 @@ export function WeeklyTaskManagement({ projects, userId, userName, canSubmit, lo
     })}</div></div>}
 
     {creating && <CreateWeeklyTarget projects={creationProjects} userId={String(userId ?? "")} userName={userName} onClose={() => setCreating(false)} onCreated={(id, weekly) => { onCreated(id, weekly); if (scope === "team") void refreshTeam(); }} teamMode={scope === "team"} />}
-    {selected && <WeeklyTargetDetail key={selected.id} record={selected} today={today} permissions={weeklyPermissions(selected, userId, authorities[selected.projectId], canSubmit)} onClose={() => setSelectedId(null)} onChanged={refresh} onOpenDaily={onOpenDaily} onCreateDaily={onCreateDaily} />}
+    {selected && detailPermissions && <WeeklyTargetDetail key={selected.id} record={selected} today={today} permissions={detailPermissions} onClose={() => setSelectedId(null)} onChanged={refresh} onOpenDaily={onOpenDaily} onCreateDaily={onCreateDaily} />}
   </section>;
 }
 

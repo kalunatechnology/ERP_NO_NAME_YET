@@ -30,6 +30,7 @@ export function useWeeklyPeriodFilter(today: string) {
   const period = periods.find(item => item.week === week) ?? null;
   return {
     month: requestedMonth ?? calendar?.month ?? "",
+    currentPeriod: calendar?.current ?? null,
     week, setWeek, periods, period,
     loading: loading || (!error && !period), error,
     changeMonth: (month: string) => { if (month) setRequestedMonth(month); },
