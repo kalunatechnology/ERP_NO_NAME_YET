@@ -6,13 +6,13 @@
 .hr-payroll-scope {
   --hr-control-height: 36px;
   --hr-row-height: 58px; /* 36px × φ, rounded to a whole pixel. */
-  --hr-account-control-width: 200px;
-  --hr-name-control-width: 190px;
-  --hr-code-control-width: 120px;
-  --hr-status-control-width: 96px;
-  --hr-position-control-width: 240px;
-  --hr-salary-control-width: 148px; /* 240px ÷ φ, rounded to a whole pixel. */
-  --hr-overtime-control-width: 160px;
+  --hr-account-control-width: 195px;
+  --hr-name-control-width: 185px;
+  --hr-code-control-width: 110px;
+  --hr-status-control-width: 92px;
+  --hr-position-control-width: 220px;
+  --hr-salary-control-width: 142px; /* 220px ÷ φ, rounded to a whole pixel. */
+  --hr-overtime-control-width: 130px;
 }
 .hr-payroll-scope .hr-employee-panel thead {
   background: #f7f9fc;
@@ -75,21 +75,21 @@
   padding-right: 16px;
 }
 .hr-payroll-scope .hr-employee-table {
-  width: 100%;
-  min-width: 1480px;
+  width: max-content;
+  min-width: 1428px;
   table-layout: fixed;
   border-collapse: collapse;
   text-align: left;
   font-size: 12px;
 }
-.hr-payroll-scope .hr-employee-table col:nth-child(1) { width: 225px; }
-.hr-payroll-scope .hr-employee-table col:nth-child(2) { width: 210px; }
-.hr-payroll-scope .hr-employee-table col:nth-child(3) { width: 140px; }
-.hr-payroll-scope .hr-employee-table col:nth-child(4) { width: 130px; }
-.hr-payroll-scope .hr-employee-table col:nth-child(5) { width: 260px; }
-.hr-payroll-scope .hr-employee-table col:nth-child(6) { width: 170px; }
-.hr-payroll-scope .hr-employee-table col:nth-child(7) { width: 185px; }
-.hr-payroll-scope .hr-employee-table col:nth-child(8) { width: 160px; }
+.hr-payroll-scope .hr-employee-table col:nth-child(1) { width: 215px; }
+.hr-payroll-scope .hr-employee-table col:nth-child(2) { width: 205px; }
+.hr-payroll-scope .hr-employee-table col:nth-child(3) { width: 130px; }
+.hr-payroll-scope .hr-employee-table col:nth-child(4) { width: 112px; }
+.hr-payroll-scope .hr-employee-table col:nth-child(5) { width: 240px; }
+.hr-payroll-scope .hr-employee-table col:nth-child(6) { width: 162px; }
+.hr-payroll-scope .hr-employee-table col:nth-child(7) { width: 194px; }
+.hr-payroll-scope .hr-employee-table col:nth-child(8) { width: 170px; }
 
 /* ── Base ────────────────────────────────────────── */
 @layer base {

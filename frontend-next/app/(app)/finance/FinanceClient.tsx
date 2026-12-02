@@ -770,10 +770,35 @@ export default function FinanceClient() {
 
   const [postingProposalId, setPostingProposalId] = useState<string | null>(null);
 
+  const openBillingInvoicePreview = (proposal: any, document: any) => {
+    const matchedProj = financeProjectOptions.find((project) => String(project.id) === String(document.project_id ?? proposal.project_id));
+    const activeCompanyName = companies.find((item) => String(item.id) === String(company))?.name || "Perusahaan Aktif";
+    setPreviewInvoice({
+      invoiceNumber: String(document.invoice_number || `INV-${document.id || proposal.id}`),
+      status: String(document.status || proposal.status || "ISSUED"),
+      paymentStatus: String(document.payment_status || "UNPAID"),
+      invoiceDate: document.invoice_date ?? proposal.created_at ?? null,
+      dueDate: document.due_date ?? null,
+      postingDate: document.posting_date ?? null,
+      companyName: activeCompanyName,
+      customerName: matchedProj?.customer_name || proposal.customer_name || "Klien Proyek",
+      projectName: matchedProj?.project_name || matchedProj?.name || proposal.project_name || "Proyek Terkait",
+      projectCode: matchedProj?.project_code || matchedProj?.code || null,
+      description: proposal.description || "Termin Faktur",
+      taxScheme: document.tax_scheme ?? proposal.tax_scheme ?? null,
+      subtotal: Number(document.subtotal ?? proposal.subtotal ?? 0),
+      taxAmount: Number(document.tax_amount ?? proposal.tax_amount ?? 0),
+      totalAmount: Number(document.total_amount ?? proposal.total_amount ?? proposal.subtotal ?? 0),
+      paidAmount: Number(document.paid_amount ?? 0),
+      outstandingAmount: Number(document.outstanding_amount ?? document.total_amount ?? proposal.total_amount ?? 0),
+    });
+  };
+
   const handlePostBillingProposal = async (proposal: any) => runFinanceAction(`billing-post:${proposal.id}`, async () => {
     setPostingProposalId(proposal.id);
     try {
-      await api.post(`/api/v1/finance/billing-proposals/${proposal.id}/post-billing-document`, {});
+      const response = await api.post(`/api/v1/finance/billing-proposals/${proposal.id}/post-billing-document`, {});
+      openBillingInvoicePreview(proposal, response.data?.data ?? response.data);
       toast.success("Faktur tagihan klien berhasil diposting. Jurnal GL & Pajak PPN telah terbentuk.");
       await loadFinanceData(true);
     } catch (error) {
@@ -785,11 +810,17 @@ export default function FinanceClient() {
 
   const handleBillingProposalLifecycle = async (proposal: any) => runFinanceAction(`billing-lifecycle:${proposal.id}`, async () => {
     try {
+      const issuingInvoice = proposal.status === "APPROVED";
+      let issuedDocument: any = null;
       if (proposal.status === "DRAFT") await api.post(`/api/v1/finance/billing-proposals/${proposal.id}/submit`);
       else if (proposal.status === "SUBMITTED") await api.post(`/api/v1/finance/billing-proposals/${proposal.id}/approve`);
-      else if (proposal.status === "APPROVED") await api.post(`/api/v1/finance/billing-proposals/${proposal.id}/issue-billing-document`, {});
+      else if (issuingInvoice) {
+        const response = await api.post(`/api/v1/finance/billing-proposals/${proposal.id}/issue-billing-document`, {});
+        issuedDocument = response.data?.data ?? response.data;
+      }
       else return;
       await loadFinanceData(true);
+      if (issuedDocument?.invoice_number) openBillingInvoicePreview(proposal, issuedDocument);
       toast.success("Lifecycle billing proposal berhasil diperbarui.");
     } catch (error) {
       toast.error(getApiErrorDetail(error, "Status proposal tagihan belum dapat diperbarui. Periksa status dokumen dan hak akses, lalu coba lagi."));
