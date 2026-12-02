@@ -29,7 +29,7 @@ import { invalidateDashboardCache } from '../dashboard/dashboard.routes';
 import { compareTaskOutput } from './output-comparison';
 import { CustomerPartyService } from './customer-party.service';
 import { weeklyPlanningPatch } from './weekly-planning';
-import { weeklyPeriodCalendar, weeklyPeriodWhere, weeklyWorkPeriodForTimestamp } from './weekly-period';
+import { weeklyPeriodCalendar, weeklyPeriodWhere, weeklyWorkPeriodForTimestamp } from '../../utils/weekly-period-calendar';
 
 export const projectsRouter = Router();
 

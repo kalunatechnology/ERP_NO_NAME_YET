@@ -9,6 +9,27 @@ import api from "./axios";
 import { normalizeList } from "./auth.api";
 import { canRequestApi, FrontendAccessContext } from "@/lib/access/module-contract";
 
+export interface CRMWeeklyWorkPeriod {
+  id: string;
+  month: string;
+  week: number;
+  start: string;
+  end: string;
+  filter_start: string;
+  filter_end: string;
+}
+
+export interface CRMPeriodCalendar {
+  month: string;
+  current: CRMWeeklyWorkPeriod;
+  periods: CRMWeeklyWorkPeriod[];
+}
+
+export async function getCRMPeriodCalendar(today: string, month?: string): Promise<CRMPeriodCalendar> {
+  const { data } = await api.get<CRMPeriodCalendar>("/api/v1/crm/periods", { params: { today, month } });
+  return data;
+}
+
 /* ── Types ───────────────────────────────────────── */
 export interface CRMBrand {
   id: string;

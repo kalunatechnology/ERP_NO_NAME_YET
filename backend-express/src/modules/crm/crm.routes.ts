@@ -17,8 +17,14 @@ import { isCompanyAdmin, isSuperAdmin, RoleCode } from '../../types/roles';
 import { hasModuleAssignmentCapability, isUsableModuleAssignment } from '../../utils/module-assignments';
 import { queueWebhookEvent } from './crm-outbound-webhook.service';
 import { CRM_OPEN_STAGES, moveOpportunityStage, normalizeCrmStage } from './crm-pipeline.service';
+import { weeklyPeriodCalendar } from '../../utils/weekly-period-calendar';
 
 export const crmRouter = Router();
+
+crmRouter.get('/periods', (req, res, next) => {
+  try { res.json(weeklyPeriodCalendar(req.query.month, req.query.today)); }
+  catch (error) { next(error); }
+});
 
 const activeCRMRole = (req: Request) => String(req.user?.active_role_code ?? '').trim().toUpperCase().replace(/^ROLE-/, '');
 const normalizeOptionalCustomerEmail = (value: unknown) => {
