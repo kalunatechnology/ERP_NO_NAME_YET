@@ -8,7 +8,7 @@
  */
 import { Request } from 'express';
 import prisma from '../../config/database';
-import { ForbiddenError } from '../../utils/errors';
+import { ForbiddenError, ValidationError } from '../../utils/errors';
 import { isSuperAdmin, RoleCode } from '../../types/roles';
 import { ProjectsService } from '../projects/projects.service';
 
@@ -145,6 +145,36 @@ export async function buildResourceScope(
     return scope;
   }
 
+  if (modelName === 'master_currency') {
+    if (!req.companyId && !isSuperAdmin(user.roles)) return denyAll(fields);
+    return {};
+  }
+
+  if (modelName === 'core_document_template_version' || modelName === 'core_document_template_field') {
+    if (!req.companyId && !isSuperAdmin(user.roles)) return denyAll(fields);
+    if (!req.companyId) return scope;
+
+    const templates = await prisma.core_document_template.findMany({
+      where: {
+        company_id: req.companyId,
+        ...(user.tenant_id ? { tenant_id: user.tenant_id } : {}),
+      },
+      select: { id: true },
+    });
+    const templateIds = templates.map((template) => template.id);
+    if (modelName === 'core_document_template_version') {
+      return { template_id: { in: templateIds } };
+    }
+
+    const versions = templateIds.length
+      ? await prisma.core_document_template_version.findMany({
+        where: { template_id: { in: templateIds } },
+        select: { id: true },
+      })
+      : [];
+    return { template_version_id: { in: versions.map((version) => version.id) } };
+  }
+
   if (isSuperAdmin(user.roles) && !req.companyId) return {};
 
   if (fields.has('tenant_id') && user.tenant_id && !isSuperAdmin(user.roles)) scope['tenant_id'] = user.tenant_id;
@@ -175,7 +205,10 @@ export async function buildResourceScope(
     'main_task_id',
     'weekly_task_id',
     'daily_task_id',
-  ].some((field) => fields.has(field));
+  ].some((field) => fields.has(field)) || [
+    'core_document_template_version',
+    'core_document_template_field',
+  ].includes(modelName);
 
   if (!hasCompanyPath) {
     if (isSuperAdmin(user.roles) && !req.companyId) return scope;
@@ -221,14 +254,24 @@ export async function applyAndValidateWriteScope(
     'main_task_id',
     'weekly_task_id',
     'daily_task_id',
-  ].some((field) => fields.has(field));
+  ].some((field) => fields.has(field)) || [
+    'core_document_template_version',
+    'core_document_template_field',
+  ].includes(modelName);
+
+  if (modelName === 'core_document_template_version' && !data['template_id']) {
+    throw new ValidationError('Template induk wajib dipilih.');
+  }
+  if (modelName === 'core_document_template_field' && !data['template_version_id']) {
+    throw new ValidationError('Versi template induk wajib dipilih.');
+  }
 
   if (
     !isSuperAdmin(user.roles) &&
     !hasCompanyPath &&
-    !['core_tenant', 'core_company', 'iam_user', 'iam_role'].includes(modelName)
+    !['core_tenant', 'core_company', 'iam_user', 'iam_role', 'master_currency'].includes(modelName)
   ) {
-    throw new ForbiddenError(`Model ${modelName} belum memiliki jalur scope company yang tervalidasi.`);
+    throw new ForbiddenError('Resource ini belum memiliki pembatasan perusahaan yang tervalidasi. Hubungi administrator.');
   }
 
   if (fields.has('tenant_id') && (!isSuperAdmin(user.roles) || !data['tenant_id']) && user.tenant_id) {

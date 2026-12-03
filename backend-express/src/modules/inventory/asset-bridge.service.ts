@@ -22,17 +22,84 @@ export async function capitalizeAssetIdempotent(input: {
   usefulLifeMonths?: number;
 }) {
   return prisma.$transaction(async (tx) => {
+    const productId = String(input.productId ?? '').trim();
+    if (!productId) throw new ValidationError('Produk wajib dipilih untuk kapitalisasi aset.');
+
     const product = await tx.master_product.findFirst({
-      where: { id: input.productId, company_id: input.companyId },
+      where: { id: productId, company_id: input.companyId },
     });
     if (!product) throw new NotFoundError('Product');
 
-    const cost = new Prisma.Decimal(input.acquisitionCost ?? 0);
+    let cost: Prisma.Decimal;
+    try {
+      cost = new Prisma.Decimal(input.acquisitionCost ?? 0);
+    } catch {
+      throw new ValidationError('Nilai perolehan harus berupa nominal yang valid.');
+    }
+    if (!cost.isFinite() || cost.isNegative()) {
+      throw new ValidationError('Nilai perolehan harus berupa nominal nol atau lebih.');
+    }
+    const usefulLifeMonths = input.usefulLifeMonths ?? 48;
+    if (!Number.isInteger(usefulLifeMonths) || usefulLifeMonths < 1) {
+      throw new ValidationError('Umur manfaat aset harus berupa bilangan bulan lebih dari nol.');
+    }
+
     const minCapCost = new Prisma.Decimal((product as any).capitalization_min_cost ?? 0);
     if ((product as any).is_asset_capitalizable && cost.lt(minCapCost)) {
       throw new ValidationError(
         `Nilai perolehan (${cost.toString()}) di bawah batas minimum kapitalisasi aset (${minCapCost.toString()}).`,
       );
+    }
+
+    if (input.serialNumberId) {
+      const serial = await tx.inv_serial_number.findFirst({
+        where: { id: input.serialNumberId, company_id: input.companyId },
+        select: { id: true, product_id: true },
+      });
+      if (!serial || (serial.product_id && serial.product_id !== product.id)) {
+        throw new ValidationError('Nomor seri tidak ditemukan untuk produk dan perusahaan aktif.');
+      }
+    }
+    if (input.sourceGoodsReceiptId) {
+      const receipt = await tx.proc_goods_receipt.findFirst({
+        where: { id: input.sourceGoodsReceiptId, company_id: input.companyId },
+        select: { id: true },
+      });
+      if (!receipt) throw new ValidationError('Penerimaan barang sumber tidak ditemukan pada perusahaan aktif.');
+    }
+    if (input.sourceGoodsReceiptLineId) {
+      const receiptLine = await tx.proc_goods_receipt_line.findFirst({
+        where: {
+          id: input.sourceGoodsReceiptLineId,
+          company_id: input.companyId,
+          ...(input.sourceGoodsReceiptId ? { goods_receipt_id: input.sourceGoodsReceiptId } : {}),
+        },
+        select: { id: true, product_id: true },
+      });
+      if (!receiptLine || (receiptLine.product_id && receiptLine.product_id !== product.id)) {
+        throw new ValidationError('Baris penerimaan tidak cocok dengan produk atau perusahaan aktif.');
+      }
+    }
+    if (input.warehouseLocationId) {
+      const location = await tx.master_warehouse_location.findFirst({
+        where: { id: input.warehouseLocationId, company_id: input.companyId },
+        select: { id: true },
+      });
+      if (!location) throw new ValidationError('Lokasi gudang tidak ditemukan pada perusahaan aktif.');
+    }
+    if (input.departmentId) {
+      const department = await tx.core_department.findFirst({
+        where: { id: input.departmentId, company_id: input.companyId },
+        select: { id: true },
+      });
+      if (!department) throw new ValidationError('Departemen tidak ditemukan pada perusahaan aktif.');
+    }
+    if (input.projectId) {
+      const project = await tx.project_project.findFirst({
+        where: { id: input.projectId, company_id: input.companyId },
+        select: { id: true },
+      });
+      if (!project) throw new ValidationError('Proyek tidak ditemukan pada perusahaan aktif.');
     }
 
     // Idempotency check by serial_number_id or serial_number text
@@ -96,7 +163,7 @@ export async function capitalizeAssetIdempotent(input: {
         available_for_use_date: new Date(),
         acquisition_cost: cost,
         salvage_value: new Prisma.Decimal(0),
-        useful_life_months: input.usefulLifeMonths ?? 48,
+        useful_life_months: usefulLifeMonths,
         status: 'IN_STORAGE',
       },
     });

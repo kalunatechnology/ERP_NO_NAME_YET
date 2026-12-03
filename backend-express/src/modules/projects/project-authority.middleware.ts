@@ -89,6 +89,9 @@ export async function restrictProjectMutationsByAuthority(req: Request, _res: Re
     const path = req.path.replace(/\/+$/, '') || '/';
     if (matchesSelfService(path, method)) return next();
     if (!req.companyId) throw new ForbiddenError('Pilih company sebelum mengubah data proyek.');
+    if (/^\/(?:main-tasks|milestones|task-assignments|weekly-tasks)\/bulk-(?:create|update|delete)$/.test(path)) {
+      throw new ForbiddenError('Aksi massal pada resource proyek tidak tersedia untuk Staff atau Supervisor.');
+    }
     if (/^\/projects\/?$/.test(path) && method === 'POST') {
       throw new ForbiddenError('Project Supervisor tidak dapat membuat project.');
     }

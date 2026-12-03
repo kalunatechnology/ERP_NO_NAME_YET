@@ -89,6 +89,14 @@ async function assertBankStatementLineOpen(req: Request, lineId?: string | null)
   if (line) await assertFinancialDateOpen(req, line.transaction_date);
 }
 
+async function ensureScopedRecord(delegate: any, id: string, companyId: string, label: string): Promise<void> {
+  const row = await delegate.findFirst({
+    where: { id, company_id: companyId },
+    select: { id: true },
+  });
+  if (!row) throw new NotFoundError(label);
+}
+
 /**
  * financeUserCount implements a named function within this file's Express API routing boundary.
  *
@@ -329,7 +337,11 @@ financeRouter.post('/payroll/runs', requireFinanceRole([RoleCode.FINANCE]), asyn
   try { sendSuccess(res, await PayrollService.createRun(activeCompanyId(req), req.tenantId ?? null, authenticatedFinanceUserId(req), req.body), 201); } catch (err) { next(err); }
 });
 financeRouter.put('/payroll/runs/:id', requireFinanceRole([RoleCode.FINANCE]), async (req, res, next) => {
-  try { sendSuccess(res, await PayrollService.createRun(activeCompanyId(req), req.tenantId ?? null, authenticatedFinanceUserId(req), req.body, req.params.id)); } catch (err) { next(err); }
+  try {
+    const companyId = activeCompanyId(req);
+    await ensureScopedRecord(prisma.fin_payroll_run, req.params.id, companyId, 'Payroll run');
+    sendSuccess(res, await PayrollService.createRun(companyId, req.tenantId ?? null, authenticatedFinanceUserId(req), req.body, req.params.id));
+  } catch (err) { next(err); }
 });
 financeRouter.delete('/payroll/runs/:id', requireFinanceRole([RoleCode.FINANCE]), async (req, res, next) => {
   try { sendSuccess(res, await PayrollService.deleteRun(activeCompanyId(req), req.params.id, 'FINANCE')); } catch (err) { next(err); }
@@ -360,7 +372,11 @@ financeRouter.post('/recurring-expenses/rules', requireFinanceRole([RoleCode.FIN
   try { sendSuccess(res, await RecurringExpenseService.save(activeCompanyId(req), req.tenantId ?? null, authenticatedFinanceUserId(req), req.body), 201); } catch (err) { next(err); }
 });
 financeRouter.put('/recurring-expenses/rules/:id', requireFinanceRole([RoleCode.FINANCE]), async (req, res, next) => {
-  try { sendSuccess(res, await RecurringExpenseService.save(activeCompanyId(req), req.tenantId ?? null, authenticatedFinanceUserId(req), req.body, req.params.id)); } catch (err) { next(err); }
+  try {
+    const companyId = activeCompanyId(req);
+    await ensureScopedRecord(prisma.fin_recurring_payment_rule, req.params.id, companyId, 'Recurring expense rule');
+    sendSuccess(res, await RecurringExpenseService.save(companyId, req.tenantId ?? null, authenticatedFinanceUserId(req), req.body, req.params.id));
+  } catch (err) { next(err); }
 });
 
 // =============================================================================
@@ -536,6 +552,8 @@ financeRouter.post(
  */
 financeRouter.post('/bank-accounts/:id/import-statement', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const companyId = activeCompanyId(req);
+    await ensureScopedRecord(prisma.fin_bank_account, req.params.id, companyId, 'Bank account');
     const { statement_date, lines } = req.body;
     if (!statement_date || !Array.isArray(lines)) {
       return sendError(res, 'statement_date dan lines[] wajib diisi.', 400);
@@ -547,7 +565,7 @@ financeRouter.post('/bank-accounts/:id/import-statement', async (req: Request, r
       req.params.id,
       new Date(statement_date),
       lines,
-      activeCompanyId(req),
+      companyId,
     );
     sendSuccess(res, result, 201);
   } catch (err) {
@@ -567,6 +585,8 @@ financeRouter.post(
   requireFinanceRole([RoleCode.FINANCE]),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
+      const companyId = activeCompanyId(req);
+      await ensureScopedRecord(prisma.fin_bank_statement_line, req.params.id, companyId, 'Bank statement line');
       const { payment_id, journal_line_id, matched_amount, match_type } = req.body;
       if (!matched_amount || !match_type) {
         return sendError(res, 'matched_amount dan match_type wajib diisi.', 400);
@@ -654,6 +674,7 @@ financeRouter.post('/project-fundings/:id/decide', async (req: Request, res: Res
 financeRouter.post('/project-fundings/:id/draw', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const companyId = activeCompanyId(req);
+    await ensureScopedRecord(prisma.fin_project_funding, req.params.id, companyId, 'ProjectFunding');
     const userId = req.user?.id || 'system';
     const bankAccountId = String(req.body?.bank_account_id ?? '').trim();
     const referenceNumber = String(req.body?.reference_number ?? '').trim() || `FUND-DRAW-${req.params.id.slice(0, 8)}-${Date.now()}`;
@@ -1134,12 +1155,14 @@ financeRouter.post('/billing-proposals/:id/post-billing-document', requireFinanc
 });
 financeRouter.post('/billing-documents/:id/create-payment', requireFinanceRole([RoleCode.FINANCE]), async (req, res, next) => {
   try {
+    const companyId = activeCompanyId(req);
+    await ensureScopedRecord(prisma.fin_billing_document, req.params.id, companyId, 'Billing document');
     sendSuccess(res, await FinanceHardeningService.createAndSubmitPayment(req.params.id, {
       amount: Number(req.body.amount), bank_account_id: String(req.body.bank_account_id ?? ''),
       payment_date: req.body.payment_date ? new Date(req.body.payment_date) : new Date(),
       reference_number: String(req.body.reference_number ?? req.body.reference ?? ''),
       payment_method: req.body.payment_method, description: req.body.description,
-    }, authenticatedFinanceUserId(req), activeCompanyId(req)), 201);
+    }, authenticatedFinanceUserId(req), companyId), 201);
   } catch (err) { next(err); }
 });
 
@@ -1441,6 +1464,7 @@ financeRouter.put('/fiscal-calendar/:fiscalYearId', requireFinanceRole([RoleCode
     const userId = authenticatedFinanceUserId(req);
     const tenantId = req.user?.tenant_id ?? null;
     const yearId = req.params.fiscalYearId;
+    await ensureScopedRecord(prisma.fin_fiscal_year, yearId, companyId, 'Fiscal year');
     const { fiscal_year_name, start_date, end_date, periods } = req.body ?? {};
     const parseDate = (value: unknown, field: string) => {
       if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new ValidationError(`${field} harus diisi dengan tanggal yang valid.`);
@@ -1546,6 +1570,7 @@ financeRouter.post(
   requireFinanceRole([RoleCode.FINANCE, RoleCode.DIRECTOR]),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
+      await ensureScopedRecord(prisma.fin_fiscal_period, req.params.id, activeCompanyId(req), 'Fiscal period');
       throw new ValidationError('Gunakan workflow period-closings: request, approve, lalu execute.');
     } catch (err) { next(err); }
   },
@@ -1584,6 +1609,7 @@ financeRouter.post(
   requireFinanceRole([RoleCode.FINANCE, RoleCode.DIRECTOR]),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
+      await ensureScopedRecord(prisma.fin_fiscal_year, req.params.id, activeCompanyId(req), 'Fiscal year');
       throw new ValidationError('Gunakan workflow period-closings: request, approve, lalu execute.');
     } catch (err) { next(err); }
   },
@@ -1641,6 +1667,8 @@ financeRouter.post('/projects/:id/capitalize-wip',
   requireFinanceRole([RoleCode.FINANCE, RoleCode.DIRECTOR]),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
+      const companyId = activeCompanyId(req);
+      await ensureScopedRecord(prisma.project_project, req.params.id, companyId, 'Project');
       const { amount, description } = req.body;
       if (!amount || Number(amount) <= 0) return sendError(res, 'amount wajib diisi dan harus lebih dari 0.', 400);
       const result = await FinanceService.capitalizeProjectWIP(
@@ -1648,7 +1676,7 @@ financeRouter.post('/projects/:id/capitalize-wip',
         Number(amount),
         description ?? '',
         authenticatedFinanceUserId(req),
-        activeCompanyId(req),
+        companyId,
       );
       sendSuccess(res, result);
     } catch (err) { next(err); }
@@ -1684,12 +1712,14 @@ financeRouter.post('/tax-transactions/:id/record-ntpn', async (req: Request, res
 
 financeRouter.post('/tax-transactions/:id/record-bupot', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const companyId = activeCompanyId(req);
+    await ensureScopedRecord(prisma.fin_tax_transaction, req.params.id, companyId, 'Tax transaction');
     const { bupot_number, bupot_date, tax_type, notes } = req.body;
     if (!bupot_number || !bupot_date) {
       return sendError(res, 'bupot_number dan bupot_date wajib diisi.', 400);
     }
     const result = await FinanceService.recordBupot(
-      req.params.id, String(bupot_number).trim(), new Date(bupot_date), String(tax_type || 'PPh 23'), String(notes || ''), activeCompanyId(req),
+      req.params.id, String(bupot_number).trim(), new Date(bupot_date), String(tax_type || 'PPh 23'), String(notes || ''), companyId,
     );
     sendSuccess(res, result);
   } catch (err) { next(err); }
@@ -2014,10 +2044,18 @@ financeRouter.post('/budgets/:id/approve', requireFinanceRole([RoleCode.FINANCE,
   try { sendSuccess(res, await BudgetingService.approvePlan(activeCompanyId(req), req.params.id, authenticatedFinanceUserId(req), hasLevel1FinanceBypass(req.user))); } catch (err) { next(err); }
 });
 financeRouter.post('/budgets/:id/reject', requireFinanceRole([RoleCode.FINANCE, RoleCode.DIRECTOR]), async (req, res, next) => {
-  try { sendSuccess(res, await BudgetingService.rejectPlan(activeCompanyId(req), req.params.id, authenticatedFinanceUserId(req), req.body?.reason, hasLevel1FinanceBypass(req.user))); } catch (err) { next(err); }
+  try {
+    const companyId = activeCompanyId(req);
+    await ensureScopedRecord(prisma.fin_budget, req.params.id, companyId, 'Budget plan');
+    sendSuccess(res, await BudgetingService.rejectPlan(companyId, req.params.id, authenticatedFinanceUserId(req), req.body?.reason, hasLevel1FinanceBypass(req.user)));
+  } catch (err) { next(err); }
 });
 financeRouter.post('/budgets/:id/close', requireFinanceRole([RoleCode.FINANCE, RoleCode.DIRECTOR]), async (req, res, next) => {
-  try { sendSuccess(res, await BudgetingService.closePlan(activeCompanyId(req), req.params.id, authenticatedFinanceUserId(req), req.body?.reason, hasLevel1FinanceBypass(req.user))); } catch (err) { next(err); }
+  try {
+    const companyId = activeCompanyId(req);
+    await ensureScopedRecord(prisma.fin_budget, req.params.id, companyId, 'Budget plan');
+    sendSuccess(res, await BudgetingService.closePlan(companyId, req.params.id, authenticatedFinanceUserId(req), req.body?.reason, hasLevel1FinanceBypass(req.user)));
+  } catch (err) { next(err); }
 });
 financeRouter.post('/budget-reservations', requireFinanceRole([RoleCode.FINANCE]), async (req, res, next) => {
   try { sendSuccess(res, await BudgetingService.createReservation(activeCompanyId(req), req.tenantId ?? null, authenticatedFinanceUserId(req), req.body), 201); } catch (err) { next(err); }
@@ -2026,10 +2064,18 @@ financeRouter.post('/budget-reservations/:id/approve', requireFinanceRole([RoleC
   try { sendSuccess(res, await BudgetingService.approveReservation(activeCompanyId(req), req.params.id, authenticatedFinanceUserId(req), hasLevel1FinanceBypass(req.user))); } catch (err) { next(err); }
 });
 financeRouter.post('/budget-reservations/:id/reject', requireFinanceRole([RoleCode.FINANCE, RoleCode.DIRECTOR]), async (req, res, next) => {
-  try { sendSuccess(res, await BudgetingService.rejectReservation(activeCompanyId(req), req.params.id, authenticatedFinanceUserId(req), req.body?.reason, hasLevel1FinanceBypass(req.user))); } catch (err) { next(err); }
+  try {
+    const companyId = activeCompanyId(req);
+    await ensureScopedRecord(prisma.fin_budget_reservation, req.params.id, companyId, 'Budget reservation');
+    sendSuccess(res, await BudgetingService.rejectReservation(companyId, req.params.id, authenticatedFinanceUserId(req), req.body?.reason, hasLevel1FinanceBypass(req.user)));
+  } catch (err) { next(err); }
 });
 financeRouter.post('/budget-reservations/:id/release', requireFinanceRole([RoleCode.FINANCE]), async (req, res, next) => {
-  try { sendSuccess(res, await BudgetingService.releaseReservation(activeCompanyId(req), req.params.id, authenticatedFinanceUserId(req), req.body)); } catch (err) { next(err); }
+  try {
+    const companyId = activeCompanyId(req);
+    await ensureScopedRecord(prisma.fin_budget_reservation, req.params.id, companyId, 'Budget reservation');
+    sendSuccess(res, await BudgetingService.releaseReservation(companyId, req.params.id, authenticatedFinanceUserId(req), req.body));
+  } catch (err) { next(err); }
 });
 financeRouter.post('/budget-reservations/:id/recognize', requireFinanceRole([RoleCode.FINANCE]), async (req, res, next) => {
   try { sendSuccess(res, await BudgetingService.releaseReservation(activeCompanyId(req), req.params.id, authenticatedFinanceUserId(req), req.body, true)); } catch (err) { next(err); }
@@ -2041,7 +2087,11 @@ financeRouter.post('/budget-revisions/:id/approve', requireFinanceRole([RoleCode
   try { sendSuccess(res, await BudgetingService.approveRevision(activeCompanyId(req), req.params.id, authenticatedFinanceUserId(req), hasLevel1FinanceBypass(req.user))); } catch (err) { next(err); }
 });
 financeRouter.post('/budget-revisions/:id/reject', requireFinanceRole([RoleCode.FINANCE, RoleCode.DIRECTOR]), async (req, res, next) => {
-  try { sendSuccess(res, await BudgetingService.rejectRevision(activeCompanyId(req), req.params.id, authenticatedFinanceUserId(req), req.body?.reason, hasLevel1FinanceBypass(req.user))); } catch (err) { next(err); }
+  try {
+    const companyId = activeCompanyId(req);
+    await ensureScopedRecord(prisma.fin_budget_revision, req.params.id, companyId, 'Budget revision');
+    sendSuccess(res, await BudgetingService.rejectRevision(companyId, req.params.id, authenticatedFinanceUserId(req), req.body?.reason, hasLevel1FinanceBypass(req.user)));
+  } catch (err) { next(err); }
 });
 financeRouter.post('/budget-transfers', requireFinanceRole([RoleCode.FINANCE]), async (req, res, next) => {
   try { sendSuccess(res, await BudgetingService.requestTransfer(activeCompanyId(req), authenticatedFinanceUserId(req), req.body), 201); } catch (err) { next(err); }
@@ -2050,7 +2100,11 @@ financeRouter.post('/budget-transfers/:id/approve', requireFinanceRole([RoleCode
   try { sendSuccess(res, await BudgetingService.approveTransfer(activeCompanyId(req), req.params.id, authenticatedFinanceUserId(req), hasLevel1FinanceBypass(req.user))); } catch (err) { next(err); }
 });
 financeRouter.post('/budget-transfers/:id/reject', requireFinanceRole([RoleCode.FINANCE, RoleCode.DIRECTOR]), async (req, res, next) => {
-  try { sendSuccess(res, await BudgetingService.rejectTransfer(activeCompanyId(req), req.params.id, authenticatedFinanceUserId(req), req.body?.reason, hasLevel1FinanceBypass(req.user))); } catch (err) { next(err); }
+  try {
+    const companyId = activeCompanyId(req);
+    await ensureScopedRecord(prisma.fin_budget_transfer, req.params.id, companyId, 'Budget transfer');
+    sendSuccess(res, await BudgetingService.rejectTransfer(companyId, req.params.id, authenticatedFinanceUserId(req), req.body?.reason, hasLevel1FinanceBypass(req.user)));
+  } catch (err) { next(err); }
 });
 financeRouter.use('/project-cost-entries', createCrudRouter({
   modelName: 'fin_project_cost_entry', searchFields: ['description'],

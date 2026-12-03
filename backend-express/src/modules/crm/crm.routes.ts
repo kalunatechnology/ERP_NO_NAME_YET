@@ -870,7 +870,13 @@ crmRouter.post('/opportunities/:id/process-deal-won', async (req: Request, res: 
  */
 crmRouter.post('/opportunities/:id/executive-override', requireActiveRole(RoleCode.DIRECTOR), async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const result = await CRMService.executiveOverride(req.params.id, req.user, activeCompanyId(req), String(req.body.remarks ?? ''));
+    const companyId = activeCompanyId(req);
+    const opportunity = await prisma.crm_opportunity.findFirst({
+      where: { id: req.params.id, company_id: companyId },
+      select: { id: true },
+    });
+    if (!opportunity) throw new NotFoundError('Opportunity');
+    const result = await CRMService.executiveOverride(req.params.id, req.user, companyId, String(req.body.remarks ?? ''));
     res.json(result);
   } catch (err) {
     next(err);
@@ -946,6 +952,12 @@ crmRouter.get('/opportunities/:id/customer-360', async (req: Request, res: Respo
  */
 crmRouter.post('/executive-approvals/:id/decide', requireActiveRole(RoleCode.DIRECTOR), async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const companyId = activeCompanyId(req);
+    const approval = await prisma.crm_executive_approval.findFirst({
+      where: { id: req.params.id, company_id: companyId },
+      select: { id: true },
+    });
+    if (!approval) throw new NotFoundError('Executive approval');
     const decision = String(req.body.decision ?? '').toUpperCase();
     if (!['APPROVED', 'REJECTED'].includes(decision)) {
       throw new ValidationError('Gunakan APPROVED atau REJECTED.');
@@ -1077,6 +1089,11 @@ crmRouter.post('/conversations/:id/reply', async (req: Request, res: Response, n
   try {
     await assertSalesOwnsModelRecord(req, 'crm_conversation', String(req.params.id));
     const company = activeCompanyId(req);
+    const existingConversation = await prisma.crm_conversation.findFirst({
+      where: { id: req.params.id, company_id: company },
+      select: { id: true },
+    });
+    if (!existingConversation) throw new NotFoundError('Conversation');
     const text = String(req.body.message_text ?? '').trim();
     const clientMessageId = String(req.body.client_message_id ?? '').trim();
     if (!text || text.length > 10_000) throw new ValidationError('Balasan harus berisi 1–10.000 karakter.');
@@ -1258,6 +1275,11 @@ crmRouter.post('/conversations/:id/assign', async (req: Request, res: Response, 
   try {
     await assertSalesOwnsModelRecord(req, 'crm_conversation', String(req.params.id));
     const company = activeCompanyId(req);
+    const existingConversation = await prisma.crm_conversation.findFirst({
+      where: { id: req.params.id, company_id: company },
+      select: { id: true },
+    });
+    if (!existingConversation) throw new NotFoundError('Conversation');
     const assignedUserId = String(req.body.assigned_user_id ?? '').trim();
     if (!assignedUserId) throw new ValidationError('assigned_user_id wajib diisi.');
     const user = await prisma.iam_user.findFirst({
@@ -1609,6 +1631,12 @@ crmRouter.use('/cost-estimate-lines', createCrmCrudRouter({
 crmRouter.post('/opportunities/:id/stage', async (req: Request, res: Response, next: NextFunction) => {
   try {
     await assertSalesOwnsModelRecord(req, 'crm_opportunity', String(req.params.id));
+    const companyId = activeCompanyId(req);
+    const existingOpportunity = await prisma.crm_opportunity.findFirst({
+      where: { id: req.params.id, company_id: companyId },
+      select: { id: true },
+    });
+    if (!existingOpportunity) throw new NotFoundError('Opportunity');
     const stage = normalizeCrmStage(req.body.stage);
     if (!CRM_OPEN_STAGES.includes(stage as any)) throw new ValidationError('Gunakan tindakan Menang/Kalah untuk menutup Opportunity.');
     const nextFollowUpAt = req.body.next_follow_up_at ? new Date(req.body.next_follow_up_at) : null;
@@ -1727,10 +1755,15 @@ crmRouter.patch('/opportunities/:id/stage-details', async (req: Request, res: Re
 crmRouter.post('/opportunities/:id/mark-lost', async (req: Request, res: Response, next: NextFunction) => {
   try {
     await assertSalesOwnsModelRecord(req, 'crm_opportunity', String(req.params.id));
+    const companyId = activeCompanyId(req);
+    const existingOpportunity = await prisma.crm_opportunity.findFirst({
+      where: { id: req.params.id, company_id: companyId },
+      select: { id: true },
+    });
+    if (!existingOpportunity) throw new NotFoundError('Opportunity');
     const reason = String(req.body.lost_reason ?? '').trim().toUpperCase();
     const allowed = ['PRICE_TOO_HIGH', 'LOST_FEATURES', 'BUDGET_CANCELLED', 'COMPETITOR', 'NO_RESPONSE', 'OTHER'];
     if (!allowed.includes(reason)) throw new ValidationError('Pilih alasan deal kalah yang tersedia.');
-    const companyId = activeCompanyId(req);
     const detail = String(req.body.lost_reason_detail ?? '').trim();
     if (detail.length > 2000) throw new ValidationError('Catatan alasan kalah maksimal 2.000 karakter.');
     if (reason === 'OTHER' && !detail) throw new ValidationError('Jelaskan alasan lain untuk deal kalah.');

@@ -91,6 +91,14 @@ export function requireModuleAccess(moduleCode: string, mode: 'read' | 'write' =
 
       const isWriteMethod = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method);
       const effectiveMode = isWriteMethod ? 'write' : mode;
+      const requestPath = (req.originalUrl.split('?')[0] ?? req.path).toLowerCase();
+      const requiredSensitiveCapability = req.method.toUpperCase() === 'DELETE'
+        || /\/(?:bulk-delete)(?:\/|$)/.test(requestPath)
+        ? 'DELETE'
+        : req.method.toUpperCase() === 'POST'
+          && /\/(?:approve|reject|execute|close|post|reverse|verify|authorize|validate|disburse|review|decide|archive)(?:-[^/?]+)*(?:\/|$)/.test(requestPath)
+          ? 'APPROVE'
+          : null;
 
       if (!access || !access.enabled) {
         return next(
@@ -142,6 +150,12 @@ export function requireModuleAccess(moduleCode: string, mode: 'read' | 'write' =
           candidateModules.includes(String(override.module_code || '').toUpperCase())
           && String(override.action_code || '').toUpperCase() === 'WRITE',
         );
+        const sensitiveOverride = requiredSensitiveCapability
+          ? overrides.find((override: any) =>
+            candidateModules.includes(String(override.module_code || '').toUpperCase())
+            && String(override.action_code || '').toUpperCase() === requiredSensitiveCapability,
+          )
+          : undefined;
         if (String((effectiveMode === 'read' ? readOverride : writeOverride)?.effect || '').toUpperCase() === 'DENY') {
           return next(new ForbiddenError(`Akses ${effectiveMode} modul ${normalizedModule} ditolak secara eksplisit.`));
         }
@@ -173,6 +187,17 @@ export function requireModuleAccess(moduleCode: string, mode: 'read' | 'write' =
         }
         if (effectiveMode === 'write' && !hasWrite) {
           return next(new ForbiddenError(`Role modul ${normalizedModule} tidak memiliki capability WRITE.`));
+        }
+        if (requiredSensitiveCapability) {
+          if (String(sensitiveOverride?.effect || '').toUpperCase() === 'DENY') {
+            return next(new ForbiddenError(`Aksi ${requiredSensitiveCapability} pada modul ${normalizedModule} ditolak secara eksplisit.`));
+          }
+          const hasSensitiveCapability = assignments.some((assignment: any) =>
+            hasModuleAssignmentCapability(assignment, requiredSensitiveCapability),
+          ) || String(sensitiveOverride?.effect || '').toUpperCase() === 'ALLOW';
+          if (!hasSensitiveCapability) {
+            return next(new ForbiddenError(`Role modul ${normalizedModule} tidak memiliki capability ${requiredSensitiveCapability}.`));
+          }
         }
 
         // Transitional adapter: legacy route handlers receive a role code only

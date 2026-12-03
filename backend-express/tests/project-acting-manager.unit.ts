@@ -34,6 +34,12 @@ function fakeDb(options: { actingActive?: boolean; originalPmId?: string } = {})
         if (where.company_id !== COMPANY_A) return [];
         if (where.created_by_id && where.created_by_id !== originalPmId) return [];
         if (where.project_manager_id && where.project_manager_id !== originalPmId) return [];
+        if (where.OR && !where.OR.some((condition: any) =>
+          condition.project_manager_id === originalPmId || condition.id?.in?.includes(PROJECT_A))) return [];
+        const scopedOr = where.AND?.find((condition: any) => condition?.OR)?.OR;
+        if (scopedOr && !scopedOr.some((condition: any) =>
+          condition.created_by_id === originalPmId || condition.project_manager_id === originalPmId ||
+          condition.id?.in?.includes(PROJECT_A))) return [];
         return [{ id: PROJECT_A }];
       },
       findFirst: async ({ where }: any) => {
@@ -42,6 +48,7 @@ function fakeDb(options: { actingActive?: boolean; originalPmId?: string } = {})
           ?? where.AND?.find((condition: any) => condition?.created_by_id)?.created_by_id;
         const scopedOr = where.AND?.find((condition: any) => condition?.OR)?.OR;
         if (where.company_id !== COMPANY_A || id !== PROJECT_A) return null;
+        if (where.project_manager_id && where.project_manager_id !== originalPmId) return null;
         if (createdById && createdById !== originalPmId) return null;
         if (scopedOr && !scopedOr.some((condition: any) =>
           condition.created_by_id === originalPmId || condition.project_manager_id === originalPmId ||
@@ -119,7 +126,15 @@ async function main() {
   ));
 
   assert.deepEqual(await ProjectsService.managedProjectIds(otherCompanyPm, COMPANY_A, db), []);
-  assert.deepEqual(await ProjectsService.projectAccessWhere(otherCompanyPm, COMPANY_A, db), { OR: [{ created_by_id: 'pm-other' }, { project_manager_id: 'pm-other' }, { id: { in: [] } }], tenant_id: 'tenant-a' });
+  assert.deepEqual(await ProjectsService.projectAccessWhere(otherCompanyPm, COMPANY_A, db), {
+    OR: [
+      { project_manager_id: 'pm-other' },
+      { created_by_id: 'pm-other' },
+      { AND: [{ source_type: 'CRM' }, { project_manager_id: null }, { status: 'PENDING_PM_APPROVAL' }] },
+      { id: { in: [] } },
+    ],
+    tenant_id: 'tenant-a',
+  });
   await assert.rejects(() => ProjectsService.assertCanViewProject(otherCompanyPm, PROJECT_A, COMPANY_A, db));
   await assert.rejects(() => ProjectsService.assertCanManageProject(otherCompanyPm, PROJECT_A, COMPANY_A, db));
 
@@ -142,6 +157,11 @@ async function main() {
     iam_user_company_membership: {
       findFirst: async ({ where }: any) => where.company_id === COMPANY_A && where.user_id === STAFF_ID
         ? { id: 'membership-a', tenant_id: 'tenant-a' }
+        : null,
+    },
+    iam_user: {
+      findFirst: async ({ where }: any) => where.id === STAFF_ID && where.is_active
+        ? { id: STAFF_ID, role_level: 'STAFF' }
         : null,
     },
     iam_user_role: {

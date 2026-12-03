@@ -442,6 +442,11 @@ export class PayrollService {
   }
 
   static async pay(companyId: string, tenantId: string | null, runId: string, userId: string, input: any) {
+    const existingRun = await prisma.fin_payroll_run.findFirst({
+      where: { id: runId, company_id: companyId },
+      select: { id: true },
+    });
+    if (!existingRun) throw new NotFoundError('Payroll run');
     const bankId = String(input.bank_account_id ?? '').trim();
     const reference = String(input.reference_number ?? '').trim();
     const date = new Date(input.payment_date ?? new Date());

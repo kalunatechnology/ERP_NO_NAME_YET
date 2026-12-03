@@ -536,6 +536,12 @@ requestRouter.get('/team-members', async (req: Request, res: Response, next: Nex
 // Compatibility endpoint: initial OM approval has been disabled.
 requestRouter.post('/:id/validate-om', requireActiveRole(RoleCode.OPERATIONAL_MANAGER), async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const companyId = activeCompanyId(req);
+    const existing = await prisma.core_workflow_instance.findFirst({
+      where: { id: req.params.id, company_id: companyId },
+      select: { id: true },
+    });
+    if (!existing) throw new NotFoundError('Request');
     const { decision, remarks } = req.body;
     if (!decision || !['APPROVE', 'RE_CHECK', 'REJECT'].includes(decision)) {
       return sendError(res, 'decision wajib diisi (APPROVE, RE_CHECK, atau REJECT).', 400);
@@ -548,7 +554,7 @@ requestRouter.post('/:id/validate-om', requireActiveRole(RoleCode.OPERATIONAL_MA
       decision,
       remarks,
       omUserId: activeUserId(req),
-      companyId: activeCompanyId(req),
+      companyId,
     });
     invalidateRequestFeedCache();
     sendSuccess(res, result);
@@ -558,6 +564,12 @@ requestRouter.post('/:id/validate-om', requireActiveRole(RoleCode.OPERATIONAL_MA
 // Compatibility endpoint: initial Executive/PM approval has been disabled.
 requestRouter.post('/:id/approve-exec', requireActiveRole(RoleCode.PROJECT_MANAGER, RoleCode.DIRECTOR), async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const companyId = activeCompanyId(req);
+    const existing = await prisma.core_workflow_instance.findFirst({
+      where: { id: req.params.id, company_id: companyId },
+      select: { id: true },
+    });
+    if (!existing) throw new NotFoundError('Request');
     const { decision, remarks } = req.body;
     if (!decision || !['APPROVE', 'REJECT'].includes(decision)) {
       return sendError(res, 'decision wajib diisi (APPROVE atau REJECT).', 400);
@@ -567,7 +579,7 @@ requestRouter.post('/:id/approve-exec', requireActiveRole(RoleCode.PROJECT_MANAG
       decision,
       remarks,
       execUserId: activeUserId(req),
-      companyId: activeCompanyId(req),
+      companyId,
     });
     invalidateRequestFeedCache();
     sendSuccess(res, result);
@@ -616,13 +628,19 @@ requestRouter.post('/:id/cancel-decision', requireModuleTier('HR', 1), async (re
 // Level 3: Finance Disbursement
 requestRouter.post('/:id/disburse', requireActiveRole(RoleCode.FINANCE), async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const companyId = activeCompanyId(req);
+    const existing = await prisma.core_workflow_instance.findFirst({
+      where: { id: req.params.id, company_id: companyId },
+      select: { id: true },
+    });
+    if (!existing) throw new NotFoundError('Request');
     const { disburse_account_id, disburse_reference } = req.body;
     const result = await RequestService.disburseRequest({
       requestId: req.params.id,
       disburseAccountId: disburse_account_id,
       disburseReference: disburse_reference,
       disburseUserId: activeUserId(req),
-      companyId: activeCompanyId(req),
+      companyId,
     });
     invalidateRequestFeedCache();
     sendSuccess(res, result);
@@ -632,6 +650,12 @@ requestRouter.post('/:id/disburse', requireActiveRole(RoleCode.FINANCE), async (
 // Level 4: Requester Submit LPJ / Nota Belanja
 requestRouter.post('/:id/submit-lpj', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const companyId = activeCompanyId(req);
+    const existing = await prisma.core_workflow_instance.findFirst({
+      where: { id: req.params.id, company_id: companyId },
+      select: { id: true },
+    });
+    if (!existing) throw new NotFoundError('Request');
     const { realization_amount, discrepancy_amount, discrepancy_type, notes, invoices } = req.body;
     if (!realization_amount || Number(realization_amount) <= 0) {
       return sendError(res, 'realization_amount (total belanja riil) wajib diisi lebih dari 0.', 400);
@@ -644,7 +668,7 @@ requestRouter.post('/:id/submit-lpj', async (req: Request, res: Response, next: 
       notes,
       invoices,
       requesterUserId: activeUserId(req),
-      companyId: activeCompanyId(req),
+      companyId,
     });
     invalidateRequestFeedCache();
     sendSuccess(res, result);

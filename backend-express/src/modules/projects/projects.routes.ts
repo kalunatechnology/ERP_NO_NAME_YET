@@ -1634,13 +1634,19 @@ projectsRouter.get('/assignable-users', async (req: Request, res: Response, next
  */
 const handleMainTaskOverrideProgress = async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const companyId = activeCompanyId(req);
+    const task = await prisma.project_main_task.findFirst({
+      where: { id: req.params.id, company_id: companyId },
+      select: { id: true },
+    });
+    if (!task) throw new NotFoundError('Main task');
     const updated = await ProjectsService.overrideProgress(
       'MAIN',
       req.params.id,
       Number(req.body.progress ?? 0),
       req.body.reason ?? '',
       req.user,
-      activeCompanyId(req),
+      companyId,
     );
     res.json(updated);
   } catch (err) {
@@ -1682,13 +1688,19 @@ projectsRouter.post('/main-tasks/:id/override-progress', handleMainTaskOverrideP
  */
 const handleWeeklyTaskOverrideProgress = async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const companyId = activeCompanyId(req);
+    const task = await prisma.project_weekly_task.findFirst({
+      where: { id: req.params.id, company_id: companyId },
+      select: { id: true },
+    });
+    if (!task) throw new NotFoundError('Weekly task');
     const updated = await ProjectsService.overrideProgress(
       'WEEKLY',
       req.params.id,
       Number(req.body.progress ?? 0),
       req.body.reason ?? '',
       req.user,
-      activeCompanyId(req),
+      companyId,
     );
     res.json(updated);
   } catch (err) {
@@ -1784,7 +1796,13 @@ projectsRouter.post('/daily-tasks/:id/update-progress', handleUpdateDailyProgres
  */
 const handleReportBlocked = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const updated = await ProjectsService.reportBlocked(req.params.id, req.body.reason ?? '', req.user, activeCompanyId(req));
+    const companyId = activeCompanyId(req);
+    const task = await prisma.project_daily_task.findFirst({
+      where: { id: req.params.id, company_id: companyId },
+      select: { id: true },
+    });
+    if (!task) throw new NotFoundError('Daily task');
+    const updated = await ProjectsService.reportBlocked(req.params.id, req.body.reason ?? '', req.user, companyId);
     res.json(updated);
   } catch (err) {
     next(err);
@@ -1820,13 +1838,19 @@ projectsRouter.post('/daily-tasks/:id/report-blocked', handleReportBlocked);
  */
 const handleRequestTransfer = async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const companyId = activeCompanyId(req);
+    const task = await prisma.project_daily_task.findFirst({
+      where: { id: req.params.id, company_id: companyId },
+      select: { id: true },
+    });
+    if (!task) throw new NotFoundError('Daily task');
     const targetUserId = req.body.target_user_id ?? req.body.target_user ?? req.body.to_user;
     const result = await ProjectsService.requestTaskTransfer(
       req.params.id,
       targetUserId,
       req.body.reason ?? '',
       req.user,
-      activeCompanyId(req),
+      companyId,
     );
     res.json(result);
   } catch (err) {
@@ -1863,13 +1887,19 @@ projectsRouter.post('/daily-tasks/:id/request-transfer', handleRequestTransfer);
  */
 const handleDirectReassign = async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const companyId = activeCompanyId(req);
+    const task = await prisma.project_daily_task.findFirst({
+      where: { id: req.params.id, company_id: companyId },
+      select: { id: true },
+    });
+    if (!task) throw new NotFoundError('Daily task');
     const targetUserId = req.body.target_user_id ?? req.body.target_user ?? req.body.to_user;
     const result = await ProjectsService.directReassign(
       req.params.id,
       targetUserId,
       req.body.reason ?? '',
       req.user,
-      activeCompanyId(req),
+      companyId,
     );
     res.json(result);
   } catch (err) {
@@ -2136,7 +2166,13 @@ projectsRouter.get('/weekly-tasks/review-workspace', async (req, res, next) => {
 
 projectsRouter.post('/weekly-tasks/:id/review', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const result = await ProjectsService.reviewWeeklyTask(req.params.id, req.body.decision, req.user, activeCompanyId(req));
+    const companyId = activeCompanyId(req);
+    const task = await prisma.project_weekly_task.findFirst({
+      where: { id: req.params.id, company_id: companyId },
+      select: { id: true },
+    });
+    if (!task) throw new NotFoundError('Weekly task');
+    const result = await ProjectsService.reviewWeeklyTask(req.params.id, req.body.decision, req.user, companyId);
     invalidateDashboardCache();
     res.json(result);
   } catch (error) { next(error); }
@@ -2266,8 +2302,12 @@ projectsRouter.use('/weekly-tasks', createCrudRouter({
 // Helper to normalize Daily Tasks
 // Reuse the owner-only domain command for ordinary edits as well. Generic CRUD
 // previously ignored operational fields and skipped output comparison updates.
-projectsRouter.put('/daily-tasks/:id', handleUpdateDailyProgress);
-projectsRouter.patch('/daily-tasks/:id', handleUpdateDailyProgress);
+projectsRouter.put('/daily-tasks/:id', (req, res, next) =>
+  req.params.id === 'bulk-update' ? next() : handleUpdateDailyProgress(req, res, next),
+);
+projectsRouter.patch('/daily-tasks/:id', (req, res, next) =>
+  req.params.id === 'bulk-update' ? next() : handleUpdateDailyProgress(req, res, next),
+);
 projectsRouter.delete('/daily-tasks/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
     await ProjectsService.deleteDailyTask(req.params.id, req.user, activeCompanyId(req));

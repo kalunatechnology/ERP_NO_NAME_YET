@@ -10,7 +10,7 @@
  */
 import crypto from 'crypto';
 import prisma from '../../../config/database';
-import { ForbiddenError, ValidationError } from '../../../utils/errors';
+import { ForbiddenError, NotFoundError, ValidationError } from '../../../utils/errors';
 
 export const INDUSTRY_EXTENSION_CODES = [
   'PROJECT_SITE',
@@ -55,7 +55,7 @@ export async function setCompanyExtension(input: {
 }) {
   const code = String(input.extensionCode || '').trim().toUpperCase() as IndustryExtensionCode;
   if (!INDUSTRY_EXTENSION_CODES.includes(code)) {
-    throw new ValidationError(`Kode ekstensi "${code}" tidak valid.`);
+    throw new NotFoundError(`Ekstensi "${code}"`);
   }
   const existing = await (prisma as any).inv_company_extension.findFirst({
     where: { company_id: input.companyId, extension_code: code },

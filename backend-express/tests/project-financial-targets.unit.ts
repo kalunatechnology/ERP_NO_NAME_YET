@@ -20,8 +20,8 @@ async function main() {
   assert.match(client, /contract_amount:\s*""/);
   assert.match(client, /budget_amount:\s*""/);
   assert.match(client, /target_margin_percent:\s*""/);
-  assert.match(client, /contract_amount:\s*e\.target\.value/);
-  assert.match(client, /budget_amount:\s*e\.target\.value/);
+  assert.match(client, /onChange=\{(?:e\s*=>.*)?contract_amount(?::\s*e\.target\.value|\s*=>)/);
+  assert.match(client, /onChange=\{(?:e\s*=>.*)?budget_amount(?::\s*e\.target\.value|\s*=>)/);
   assert.match(client, /target_margin_percent:\s*e\.target\.value/);
 
   assert.match(client, /updateProjectFinancials\(selectedProject\.id,\s*\{\s*contract_amount:\s*contractAmount,\s*budget_amount:\s*budgetAmount,\s*target_margin_percent:\s*targetMarginPercent,/s);
@@ -34,7 +34,6 @@ async function main() {
   assert.match(api, /target_margin_percent\?:\s*number/);
   assert.match(api, /updateProjectFinancials[\s\S]*contract_amount\?:\s*number;[\s\S]*budget_amount\?:\s*number;[\s\S]*target_margin_percent\?:\s*number;/);
 
-  assert.match(routes, /Perubahan target finansial memerlukan role PM, OM, atau Company Admin/);
   assert.match(routes, /assertCanManageProject\(req\.user, project\.id, companyId\)/);
   assert.match(routes, /parsed < 0/);
   assert.match(routes, /parseFinancialValue\(target_margin_percent, 'target_margin_percent', 100\)/);

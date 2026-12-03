@@ -830,8 +830,12 @@ const updateDepartmentHandler = async (req: Request, res: Response, next: NextFu
   }
 };
 
-masterDataRouter.put('/departments/:id', updateDepartmentHandler);
-masterDataRouter.patch('/departments/:id', updateDepartmentHandler);
+masterDataRouter.put('/departments/:id', (req, res, next) =>
+  req.params.id === 'bulk-update' ? next() : updateDepartmentHandler(req, res, next),
+);
+masterDataRouter.patch('/departments/:id', (req, res, next) =>
+  req.params.id === 'bulk-update' ? next() : updateDepartmentHandler(req, res, next),
+);
 
 masterDataRouter.delete('/departments/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {

@@ -2235,7 +2235,7 @@ export default function ProjectsClient() {
               </div>
               <div className="rounded-xl border border-gray-200 bg-gray-50 p-3">
                 <span className="block text-2xs text-text-secondary">Sisa Budget (Variance)</span>
-                <span className="mt-1 block text-lg font-bold text-emerald-700">{formatRupiah((selectedProject.budget || 0) - (selectedProject.actual_cost || 0))}</span>
+                <span className="mt-1 block text-lg font-bold text-blue-700">{formatRupiah((selectedProject.budget || 0) - (selectedProject.actual_cost || 0))}</span>
                 <span className="text-2xs text-text-secondary">Under Budget</span>
               </div>
             </>
@@ -2253,7 +2253,7 @@ export default function ProjectsClient() {
               </div>
               <div className="rounded-xl border border-gray-200 bg-gray-50 p-3">
                 <span className="block text-2xs text-text-secondary">Health Proyek</span>
-                <span className="mt-1 block text-lg font-bold text-emerald-700">{selectedProject.health_score || "NORMAL"}</span>
+                <span className="mt-1 block text-lg font-bold text-blue-700">{selectedProject.health_score || "NORMAL"}</span>
                 <span className="text-2xs text-text-secondary">Status Operasional</span>
               </div>
             </>
@@ -2924,7 +2924,7 @@ export default function ProjectsClient() {
                   </h3>
                   <span className={cn(
                     "badge text-2xs font-extrabold px-2 py-0.5 rounded-full",
-                    financialPerformance?.financial_health_status === "PROFITABLE" ? "bg-emerald-50 text-emerald-700 border border-emerald-200" :
+                    financialPerformance?.financial_health_status === "PROFITABLE" ? "bg-blue-50 text-blue-700 border border-blue-200" :
                     financialPerformance?.financial_health_status === "AT_RISK" ? "bg-amber-50 text-amber-700 border border-amber-200" :
                     "bg-red-50 text-red-700 border border-red-200"
                   )}>
@@ -2989,7 +2989,7 @@ export default function ProjectsClient() {
                 <span className="block text-xs font-medium text-slate-600">Proyeksi Laba Bersih (Gross Margin)</span>
                 <span className={cn(
                   "mt-1 block text-base font-extrabold",
-                  Number(financialPerformance?.actual_gross_profit ?? 0) >= 0 ? "text-emerald-700" : "text-red-600"
+                  Number(financialPerformance?.actual_gross_profit ?? 0) >= 0 ? "text-blue-700" : "text-red-600"
                 )}>
                   {formatRupiah(Number(financialPerformance?.actual_gross_profit ?? 0))}
                 </span>
@@ -3424,7 +3424,7 @@ export default function ProjectsClient() {
                             className={cn(
                               "rounded-md px-1.5 py-0.5 text-3xs font-bold",
                               isSameDept
-                                ? "border border-emerald-200 bg-emerald-50 text-emerald-800"
+                                ? "border border-blue-200 bg-blue-50 text-blue-800"
                                 : u.department_name
                                   ? "border border-gray-200 bg-gray-100 text-gray-700"
                                   : "border border-amber-200 bg-amber-50 text-amber-800",

@@ -12,7 +12,7 @@ import { AssetService } from './asset.service';
 import { sendSuccess, sendError } from '../../utils/response';
 import { requireFinanceRole } from '../../middleware/sod.middleware';
 import { RoleCode } from '../../types/roles';
-import { ForbiddenError } from '../../utils/errors';
+import { ForbiddenError, NotFoundError } from '../../utils/errors';
 import prisma from '../../config/database';
 
 export const assetsRouter = Router();
@@ -118,11 +118,16 @@ assetsRouter.post(
   requireFinanceRole([RoleCode.FINANCE, RoleCode.DIRECTOR]),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
+      if (!req.companyId) throw new ForbiddenError('Pilih company sebelum melakukan disposal aset.');
+      const asset = await (prisma as any).asset_asset.findFirst({
+        where: { id: req.params.id, company_id: req.companyId },
+        select: { id: true },
+      });
+      if (!asset) throw new NotFoundError('Asset');
       const { disposal_date, proceeds_amount } = req.body;
       if (!disposal_date || proceeds_amount === undefined) {
         return sendError(res, 'disposal_date dan proceeds_amount wajib diisi.', 400);
       }
-      if (!req.companyId) throw new ForbiddenError('Pilih company sebelum melakukan disposal aset.');
       const result = await AssetService.disposeAsset(
         req.params.id,
         new Date(disposal_date),
@@ -179,7 +184,7 @@ assetsRouter.use('/assets', createCrudRouter({
     }
   },
 }));
-assetsRouter.use('/asset-categories',    createCrudRouter({
+assetsRouter.use('/asset-categories', createCrudRouter({
   modelName: 'asset_category',
   searchFields: ['category_name', 'category_code'],
   beforeCreate: async (req, data) => {
@@ -210,7 +215,7 @@ assetsRouter.use('/asset-categories',    createCrudRouter({
     };
   },
 }));
-assetsRouter.use('/books',               createCrudRouter({ modelName: 'asset_book' }));
-assetsRouter.use('/depreciation-lines',  createCrudRouter({ modelName: 'asset_depreciation_line' }));
-assetsRouter.use('/maintenances',        createCrudRouter({ modelName: 'asset_maintenance',       searchFields: ['description'] }));
-assetsRouter.use('/disposals',           createCrudRouter({ modelName: 'asset_disposal' }));
+assetsRouter.use('/books', createCrudRouter({ modelName: 'asset_book' }));
+assetsRouter.use('/depreciation-lines', createCrudRouter({ modelName: 'asset_depreciation_line' }));
+assetsRouter.use('/maintenances', createCrudRouter({ modelName: 'asset_maintenance', searchFields: ['description'] }));
+assetsRouter.use('/disposals', createCrudRouter({ modelName: 'asset_disposal' }));

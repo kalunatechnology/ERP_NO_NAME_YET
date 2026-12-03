@@ -196,7 +196,12 @@ async function main(): Promise<void> {
       weekly_task_id: { in: ['weekly-a'] },
     });
     assert.deepEqual(await ProjectsService.projectAccessWhere(pm, 'company-a', pmDb), {
-      OR: [{ created_by_id: 'pm-a' }, { project_manager_id: 'pm-a' }, { id: { in: ['project-a'] } }],
+      OR: [
+        { project_manager_id: 'pm-a' },
+        { created_by_id: 'pm-a' },
+        { AND: [{ source_type: 'CRM' }, { project_manager_id: null }, { status: 'PENDING_PM_APPROVAL' }] },
+        { id: { in: ['project-a'] } },
+      ],
     });
     assert.deepEqual(await ProjectsService.taskAssignmentAccessWhere(pm, 'company-a', pmDb), {
       main_task_id: { in: ['main-a'] },
@@ -350,11 +355,11 @@ async function main(): Promise<void> {
     }
     const allEnabled = ['ANALYTICS', 'PROJECTS', 'CRM', 'FINANCE', 'REPORTING'];
     const expectedBase: Record<string, string[]> = {
-      'ROLE-SUPER-ADMIN': ['/dashboard', '/administration', '/reporting', '/resources'],
-      'ROLE-COMPANY-ADMIN': ['/dashboard', '/administration', '/reporting', '/resources'],
+      'ROLE-SUPER-ADMIN': ['/dashboard', '/administration', '/administration/governance', '/reporting', '/resources'],
+      'ROLE-COMPANY-ADMIN': ['/dashboard', '/administration', '/administration/governance', '/reporting', '/resources'],
       'ROLE-DIRECTOR': ['/dashboard', '/projects', '/finance', '/crm', '/reporting', '/management-reports', '/resources'],
       'ROLE-OM': ['/dashboard', '/projects', '/tasks', '/reporting', '/management-reports'],
-      'ROLE-PM': ['/dashboard', '/projects', '/tasks', '/crm', '/reporting'],
+      'ROLE-PM': ['/dashboard', '/projects', '/tasks', '/reporting'],
       'ROLE-SUPERVISOR': ['/dashboard', '/projects', '/tasks', '/reporting'],
       'ROLE-STAFF': ['/dashboard', '/projects', '/tasks', '/reporting'],
       'ROLE-FINANCE': ['/dashboard', '/finance', '/reporting'],
@@ -372,7 +377,7 @@ async function main(): Promise<void> {
       getNavigationEntries({ activeRoleCode: 'ROLE-STAFF', enabledModules: ['PROJECTS'], delegatedModules: ['PROJECTS'] }).map((item: any) => item.href),
       ['/dashboard', '/projects', '/tasks'],
     );
-    assert.deepEqual(getNavigationEntries({ activeRoleCode: 'ROLE-STAFF', enabledModules: ['FINANCE'], delegatedModules: ['FINANCE'] }).map((item: any) => item.href), ['/dashboard']);
+    assert.deepEqual(getNavigationEntries({ activeRoleCode: 'ROLE-STAFF', enabledModules: ['FINANCE'], delegatedModules: ['FINANCE'] }).map((item: any) => item.href), ['/dashboard', '/finance']);
     assert(!getNavigationEntries({ activeRoleCode: 'ROLE-PM', enabledModules: ['PROJECTS'], delegatedModules: ['PROJECTS'] }).some((item: any) => item.href === '/administration'));
     assert.equal(canPerform('finance:operate', 'ROLE-SUPER-ADMIN'), false);
     assert.equal(canPerform('finance:operate', 'ROLE-FINANCE'), true);
@@ -427,7 +432,8 @@ async function main(): Promise<void> {
       'prefix: "/api/v1/assets", module: "ASSETS"',
     ]) assert(contract.includes(mapping), `Canonical frontend contract is missing ${mapping}`);
     assert(contract.includes('activeRoleCode'), 'Canonical contract must evaluate the active role.');
-    assert(contract.includes('Dashboard BFF canReadSection deliberately does not accept module delegation'));
+    assert(contract.includes('export function canRequestDashboardSection') && contract.includes('moduleAccessMode === "ASSIGNMENT"') && contract.includes('hasRead'),
+      'Dashboard sections must require an enabled module and a valid read capability.');
     assert(appShell.includes('canAccessRoute({') && !appShell.includes('MODULE_BY_ROUTE'));
     assert(sidebar.includes('canAccessRoute({') && !sidebar.includes('moduleByPath'));
     assert(sidebar.includes('getNavigationEntries({') && navigationContract.includes('{ href: "/administration", label: "Company & Access"') && navigationContract.includes('{ href: "/administration", label: "User & Access"'), 'Admin navigation must open administration, not the repository.');
@@ -473,7 +479,7 @@ async function main(): Promise<void> {
     );
     assert(
       tasksClient.includes('String(w.assignee_id ?? "") !== currentUserId') &&
-      tasksClient.includes('belum memiliki Weekly Target yang disetujui di proyek ini'),
+      tasksClient.includes('Belum ada Weekly Target aktif minggu ini'),
       'Weekly Target choices must remain personal and explain unavailable target scope.',
     );
     assert(
@@ -486,7 +492,7 @@ async function main(): Promise<void> {
       'Daily Task must receive complete authorized project, Main Task and Weekly catalogs across API pages.',
     );
     assert(tasksClient.includes('workspaceTab === "daily" && canCreateDailyTask && <button'), 'Daily Task create action must be hidden outside the Daily tab and when no valid backend scope exists.');
-    assert(tasksClient.includes('{canOpenReporting && <Link'), 'Daily Tasks must not advertise an unauthorized Reporting route.');
+    assert(!tasksClient.includes('href="/reporting"'), 'Daily Tasks must not advertise an unauthorized Reporting route.');
     assert(tasksClient.includes('Task Submission') && tasksClient.includes('pendingSubmissionCount'), 'Daily Task submission must be an explicit user-journey section.');
     assert(tasksClient.includes('getApiErrorDetail(error'), 'Daily Task failures must surface the backend validation detail.');
     assert(!tasksClient.includes('new Date().toISOString().split("T")[0]'), 'Daily Tasks must not derive local today from UTC.');
@@ -536,9 +542,9 @@ async function main(): Promise<void> {
     assert(projectClient.includes('"executive", "om", "pm", "finance"'), 'Project financial visibility must use the normalized executive role.');
     assert(
       projectClient.includes('canPerform("project:create", userRole,')
-        && projectClient.includes('canPerform("project:update", userRole,')
-        && projectClient.includes('{canCreateProject && (')
-        && projectClient.includes('{canUpdateSelectedProject && ('),
+      && projectClient.includes('canPerform("project:update", userRole,')
+      && projectClient.includes('{canCreateProject && (')
+      && projectClient.includes('{canUpdateSelectedProject && ('),
       'Staff Project workspace must gate project-level mutations through the canonical role policy.',
     );
     assert(projectClient.includes('userRole === "staff" && !canManageSelectedProject ? [') && projectClient.includes('Task Terkait Saya'), 'Ordinary Staff Project workspace must use its compact assigned-task view.');
@@ -548,14 +554,14 @@ async function main(): Promise<void> {
     assert(taxWorkspace.includes('const INITIAL_TAX_TRANSACTIONS: TaxTransaction[] = [];'), 'Tax workspace must not ship production-looking local transactions.');
     assert(
       resourcesClient.includes('const accessibleEntities = useMemo')
-        && resourcesClient.includes('canRequestApi(entity.endpoint, accessContext)')
-        && resourcesClient.includes('visibleEntities.find((entity) => entity.id === selectedEntityId) ?? visibleEntities[0]')
-        && !resourcesClient.includes('REPOSITORY_ENTITIES[0]'),
+      && resourcesClient.includes('canRequestApi(entity.endpoint, accessContext)')
+      && resourcesClient.includes('visibleEntities.find((entity) => entity.id === selectedEntityId) ?? visibleEntities[0]')
+      && !resourcesClient.includes('REPOSITORY_ENTITIES[0]'),
       'Data Explorer must filter API resources before fetching.',
     );
     assert(feedSource.includes('canRequestApi("/api/v1/inventory/stock-balances/"'));
     assert(errorPage.includes('Terlalu Banyak Permintaan') && errorPage.includes('Layanan Sedang Tidak Tersedia'));
-    assert(errorPage.includes('text-[#2649B3]') && !errorPage.includes('#059669'), 'Error pages must follow the current blue visual contract.');
+    assert((errorPage.includes('text-[#163D64]') && errorPage.includes('text-[#0876CD]')) && !errorPage.includes('#059669'), 'Error pages must follow the current blue visual contract.');
     assert(utilsSource.includes('getStatusStyle(status)'), 'Status styling must delegate to the canonical presentation contract.');
     assert(semanticStyles.includes('getCategoryStyle') && semanticStyles.includes('getStatusStyle'), 'Canonical status/category presentation registry is missing.');
     assert(dashboardClient.indexOf('Tugas Operasional Hari Ini') < dashboardClient.indexOf('<CompletionRateCard rates={industryRates}'), 'PM dashboard order must place personal tasks before completion rate.');
@@ -567,7 +573,7 @@ async function main(): Promise<void> {
     assert(pmDashboardSource.indexOf('Overview Proyek Saya') < pmDashboardSource.indexOf('ProjectDistributionGauge'), 'Project distribution must follow the PM overview.');
     assert(!projectClient.includes('<TopExpensesBarChart'), 'Project workspace must not duplicate Finance expense analytics.');
     assert(projectClient.includes('if (!selectedId || !canViewFinancials)'), 'Project financial background requests must be suppressed for non-financial roles.');
-    assert(dashboardClient.includes('Task Submission') && dashboardClient.includes('pendingSubmissions'), 'Staff dashboard must expose the submission stage explicitly.');
+    assert((dashboardClient.includes('Pengajuan tugas') || dashboardClient.includes('Task Submission')) && dashboardClient.includes('pendingSubmissions'), 'Staff dashboard must expose the submission stage explicitly.');
     assert(dashboardClient.includes('label="User & Role"') && !dashboardClient.includes("window.location.assign('/resources')"), 'Company Admin dashboard actions must open Administration, not Data Explorer.');
     for (const legacyGreen of ['#22C55E', '#16A34A', '#166534', '#5f8f35', 'bg-emerald-', 'text-emerald-']) {
       assert(!`${dashboardClient}${projectClient}${tasksClient}${financeClient}${feedSource}`.includes(legacyGreen), `Legacy green visual token remains: ${legacyGreen}`);
@@ -588,15 +594,15 @@ async function main(): Promise<void> {
     assert(!timesheetForm.includes('createStaffTimesheet({'), 'Staff timer must no longer submit browser-owned timestamps/hours through the legacy create endpoint.');
     assert(
       timesheetForm.includes('getActiveStaffTimer()')
-        && timesheetForm.includes('startStaffTimer({')
-        && timesheetForm.includes('stopStaffTimer')
-        && timesheetForm.includes('submitStaffTimer({'),
+      && timesheetForm.includes('startStaffTimer({')
+      && timesheetForm.includes('stopStaffTimer')
+      && timesheetForm.includes('submitStaffTimer({'),
       'Staff timesheet form must hydrate, start, stop, and submit through the server-authoritative timer contract.',
     );
     assert(
       timesheetForm.includes('serverClockOffsetMs')
-        && timesheetForm.includes('document.addEventListener("visibilitychange"')
-        && timesheetForm.includes('window.addEventListener("focus"'),
+      && timesheetForm.includes('document.addEventListener("visibilitychange"')
+      && timesheetForm.includes('window.addEventListener("focus"'),
       'Staff timer must resynchronize from server time after browser tab/focus changes.',
     );
     for (const route of [

@@ -262,9 +262,37 @@ export class EmployeeProvisioningService {
       }
     }
 
-    throw new NotFoundError(
-      'Profil karyawan belum dibuat HR atau belum ditautkan ke akun ini. Minta HR membuat profil karyawan, lalu Admin memilihkannya saat membuat akun user.',
+    const employeeName = String(user.full_name || user.username || user.email || '').trim() || null;
+    const employee = await db.master_employee.upsert({
+      where: {
+        company_id_user_id: {
+          company_id: companyId,
+          user_id: userId,
+        },
+      },
+      create: {
+        tenant_id: tenantId,
+        company_id: companyId,
+        user_id: userId,
+        created_by_id: input.actorId || userId,
+        employee_number: `AUTO-${userId}`,
+        employee_name: employeeName,
+        employment_status: 'ACTIVE',
+      },
+      // Preserve HR-managed profile fields if another request provisioned it
+      // concurrently after the earlier lookup.
+      update: { user_id: userId },
+    });
+
+    await this.syncProjectMemberships(
+      db,
+      tenantId,
+      companyId,
+      userId,
+      employee.id,
     );
+
+    return employee;
   }
 
   private static async syncProjectMemberships(
