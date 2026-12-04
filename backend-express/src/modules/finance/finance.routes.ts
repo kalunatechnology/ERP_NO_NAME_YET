@@ -1628,6 +1628,8 @@ financeRouter.post(
   requireFinanceRole([RoleCode.FINANCE, RoleCode.COMPANY_ADMIN, RoleCode.DIRECTOR]),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
+      const companyId = activeCompanyId(req);
+      await ensureScopedRecord(prisma.fin_fiscal_year, req.params.id, companyId, 'Fiscal year');
       const { reason } = req.body;
       if (!reason || reason.trim().length < 10) {
         return sendError(res, 'Alasan pembukaan kembali wajib diisi minimal 10 karakter.', 400);
@@ -1636,7 +1638,7 @@ financeRouter.post(
         req.params.id,
         reason,
         authenticatedFinanceUserId(req),
-        activeCompanyId(req),
+        companyId,
       );
       sendSuccess(res, result);
     } catch (err) { next(err); }
@@ -1689,12 +1691,14 @@ financeRouter.post('/projects/:id/capitalize-wip',
  */
 financeRouter.post('/tax-transactions/:id/record-ntpn', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const companyId = activeCompanyId(req);
+    await ensureScopedRecord(prisma.fin_tax_transaction, req.params.id, companyId, 'Tax transaction');
     const { ntpn, payment_reference, paid_at } = req.body;
     if (!ntpn || !payment_reference || !paid_at) {
       return sendError(res, 'ntpn, payment_reference, dan paid_at wajib diisi.', 400);
     }
     const result = await FinanceService.recordNTPN(
-      req.params.id, ntpn, payment_reference, new Date(paid_at), activeCompanyId(req),
+      req.params.id, ntpn, payment_reference, new Date(paid_at), companyId,
     );
     sendSuccess(res, result);
   } catch (err) { next(err); }
