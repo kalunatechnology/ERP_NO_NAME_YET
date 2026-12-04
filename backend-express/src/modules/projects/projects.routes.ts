@@ -876,8 +876,20 @@ const handleHierarchy = async (req: Request, res: Response, next: NextFunction) 
   }
 };
 
+const RESERVED_PROJECT_COLLECTION_SEGMENTS = new Set([
+  'metadata',
+  'summary',
+  'party-options',
+  'bulk-create',
+  'bulk-update',
+  'bulk-delete',
+]);
+
 const enforceProjectBoundary = async (req: Request, _res: Response, next: NextFunction) => {
   try {
+    if (RESERVED_PROJECT_COLLECTION_SEGMENTS.has(String(req.params.id || '').toLowerCase())) {
+      return next();
+    }
     const companyId = activeCompanyId(req);
     const activeRole = req.user?.active_role_code;
     const isOperationalUser = ([RoleCode.STAFF, RoleCode.SUPERVISOR] as RoleCode[])
@@ -2503,10 +2515,19 @@ projectsRouter.get(
     next: NextFunction,
   ) => {
     try {
-      if (
-        req.user?.active_role_code !==
-        RoleCode.STAFF
-      ) {
+      const projectsAssignment = (req.user?.module_assignments ?? []).find(
+        (assignment: any) =>
+          String(assignment.module_code || '').toUpperCase() === 'PROJECTS'
+          && String(assignment.status || '').toUpperCase() === 'ACTIVE',
+      );
+      const isAssignedStaff = Boolean(
+        projectsAssignment
+        && (
+          Number(projectsAssignment.tier_level) === 3
+          || String(projectsAssignment.legacy_role_code || '').toUpperCase() === RoleCode.STAFF
+        ),
+      );
+      if (req.user?.active_role_code !== RoleCode.STAFF && !isAssignedStaff) {
         throw new ForbiddenError(
           'Endpoint ini hanya tersedia untuk Staff.',
         );
