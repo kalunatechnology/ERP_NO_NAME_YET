@@ -2169,7 +2169,7 @@ export class ProjectsService {
 
       const existingOutputTarget = String(task.output_target ?? '').trim();
       const requestedOutputTarget = data.output_target === undefined ? undefined : String(data.output_target).trim();
-      if (requestedOutputTarget !== undefined && existingOutputTarget) {
+      if (requestedOutputTarget !== undefined && existingOutputTarget && requestedOutputTarget !== existingOutputTarget) {
         throw new ValidationError('Output Target tidak dapat diubah setelah ditetapkan.');
       }
       if (requestedOutputTarget !== undefined && !requestedOutputTarget) {
