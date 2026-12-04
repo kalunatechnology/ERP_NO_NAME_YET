@@ -116,12 +116,16 @@ manufacturingRouter.use('/routing-operations', createCrudRouter({ modelName: 'mf
 manufacturingRouter.use('/production-orders', createCrudRouter({ modelName: 'mfg_production_order', searchFields: ['order_number'] }));
 manufacturingRouter.use('/production-materials', createCrudRouter({ modelName: 'mfg_production_material',
   beforeUpdate: async (_req, data, existing) => {
-    const order = await prisma.mfg_production_order.findFirst({ where: { id: existing.production_order_id, company_id: existing.company_id } });
+    const order = existing.production_order_id
+      ? await prisma.mfg_production_order.findFirst({ where: { id: existing.production_order_id, company_id: existing.company_id } })
+      : null;
     if (order?.material_status === 'ISSUED' && ['product_id', 'required_quantity', 'issued_quantity', 'actual_cost'].some(field => field in data)) throw new ValidationError('Material yang sudah di-issue tidak dapat diubah melalui CRUD.');
     return data;
   },
   beforeDelete: async (_req, existing) => {
-    const order = await prisma.mfg_production_order.findFirst({ where: { id: existing.production_order_id, company_id: existing.company_id } });
+    const order = existing.production_order_id
+      ? await prisma.mfg_production_order.findFirst({ where: { id: existing.production_order_id, company_id: existing.company_id } })
+      : null;
     if (order?.material_status === 'ISSUED') throw new ValidationError('Material yang sudah di-issue tidak dapat dihapus.');
   },
 }));

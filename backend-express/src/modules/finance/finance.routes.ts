@@ -1625,15 +1625,7 @@ financeRouter.post(
  */
 financeRouter.post(
   '/fiscal-years/:id/reopen-year-end',
-  /**
-   * requireSuperadmin implements a named method within this file's Express API routing boundary.
-   *
-   * Input/output: Uses the typed parameters in the signature and returns the value or Promise produced by the implementation.
-   * Dependencies: Calls only the imported services/utilities and local helpers referenced in its body.
-   * Data/side effects: No database operation is implied unless explicitly present in the implementation.
-   * Failure behavior: Validation, authorization, persistence, or dependency errors are returned/thrown according to the existing caller contract.
-   */
-  requireSuperadmin(),
+  requireFinanceRole([RoleCode.FINANCE, RoleCode.COMPANY_ADMIN, RoleCode.DIRECTOR]),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { reason } = req.body;
@@ -1904,14 +1896,50 @@ financeRouter.use('/billing-proposals', createCrudRouter({
 financeRouter.use('/payments', createCrudRouter({
   modelName: 'fin_payment', searchFields: ['reference_number'],
   beforeCreate: async (req, data) => { await assertFinancialDateOpen(req, data.payment_date); return { ...data, status: 'DRAFT' }; },
-  beforeUpdate: async (req, data, existing) => { await assertFinancialDateOpen(req, existing.payment_date); await assertFinancialDateOpen(req, data.payment_date); return data; },
+  beforeUpdate: async (req, data, existing) => {
+    await assertFinancialDateOpen(req, existing.payment_date);
+    if (data.payment_date !== undefined && data.payment_date !== null && data.payment_date !== '') {
+      const parsedDate = data.payment_date instanceof Date ? data.payment_date : new Date(String(data.payment_date));
+      if (Number.isNaN(parsedDate.getTime())) {
+        throw new ValidationError('Tanggal terima dana wajib diisi dengan tanggal yang valid.');
+      }
+      await assertFinancialDateOpen(req, parsedDate);
+      data.payment_date = parsedDate;
+    }
+    if (data.amount !== undefined && data.amount !== null && data.amount !== '') {
+      const amount = Number(data.amount);
+      if (!Number.isFinite(amount) || amount < 1000) {
+        throw new ValidationError('Nominal uang masuk wajib diisi, minimal Rp 1.000.');
+      }
+      data.amount = amount;
+    }
+    return data;
+  },
   beforeDelete: async (req, existing) => { await assertFinancialDateOpen(req, existing.payment_date); },
 }));
 financeRouter.use('/customer-receipts', createCrudRouter({
   modelName: 'fin_payment',
   searchFields: ['reference_number'],
   accessWhere: () => ({ payment_type: 'CUSTOMER_RECEIPT' }),
-  beforeUpdate: async (req, data, existing) => { await assertFinancialDateOpen(req, existing.payment_date); await assertFinancialDateOpen(req, data.payment_date); return data; },
+  beforeUpdate: async (req, data, existing) => {
+    await assertFinancialDateOpen(req, existing.payment_date);
+    if (data.payment_date !== undefined && data.payment_date !== null && data.payment_date !== '') {
+      const parsedDate = data.payment_date instanceof Date ? data.payment_date : new Date(String(data.payment_date));
+      if (Number.isNaN(parsedDate.getTime())) {
+        throw new ValidationError('Tanggal terima dana wajib diisi dengan tanggal yang valid.');
+      }
+      await assertFinancialDateOpen(req, parsedDate);
+      data.payment_date = parsedDate;
+    }
+    if (data.amount !== undefined && data.amount !== null && data.amount !== '') {
+      const amount = Number(data.amount);
+      if (!Number.isFinite(amount) || amount < 1000) {
+        throw new ValidationError('Nominal uang masuk wajib diisi, minimal Rp 1.000.');
+      }
+      data.amount = amount;
+    }
+    return data;
+  },
   beforeDelete: async (req, existing) => {
     await assertFinancialDateOpen(req, existing.payment_date);
     if (existing.status === 'POSTED') {
@@ -1935,7 +1963,25 @@ financeRouter.use('/customer-receipts', createCrudRouter({
 financeRouter.use('/vendor-payments', createCrudRouter({
   modelName: 'fin_payment', searchFields: ['reference_number'],
   beforeCreate: async (req, data) => { await assertFinancialDateOpen(req, data.payment_date); return { ...data, status: 'DRAFT' }; },
-  beforeUpdate: async (req, data, existing) => { await assertFinancialDateOpen(req, existing.payment_date); await assertFinancialDateOpen(req, data.payment_date); return data; },
+  beforeUpdate: async (req, data, existing) => {
+    await assertFinancialDateOpen(req, existing.payment_date);
+    if (data.payment_date !== undefined && data.payment_date !== null && data.payment_date !== '') {
+      const parsedDate = data.payment_date instanceof Date ? data.payment_date : new Date(String(data.payment_date));
+      if (Number.isNaN(parsedDate.getTime())) {
+        throw new ValidationError('Tanggal terima dana wajib diisi dengan tanggal yang valid.');
+      }
+      await assertFinancialDateOpen(req, parsedDate);
+      data.payment_date = parsedDate;
+    }
+    if (data.amount !== undefined && data.amount !== null && data.amount !== '') {
+      const amount = Number(data.amount);
+      if (!Number.isFinite(amount) || amount < 1000) {
+        throw new ValidationError('Nominal uang masuk wajib diisi, minimal Rp 1.000.');
+      }
+      data.amount = amount;
+    }
+    return data;
+  },
   beforeDelete: async (req, existing) => { await assertFinancialDateOpen(req, existing.payment_date); },
 }));
 async function assertAllocationDraft(req: Request, data: any, existing?: any) {
