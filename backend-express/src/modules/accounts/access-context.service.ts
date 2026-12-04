@@ -516,6 +516,9 @@ export async function loadUserAccessContext(
   if (enabledModulesSet.has('HR')) {
     enabledModulesSet.add('HRMS');
   }
+  if (enabledModulesSet.has('CRM')) {
+    enabledModulesSet.add('SERVICE');
+  }
   const enabledModules = Array.from(enabledModulesSet);
   const filteredDashboardWidgets = dashboardWidgets.filter((widgetCode) => {
     const requiredModule = DASHBOARD_WIDGET_CATALOG.find((widget) => widget.code === widgetCode)?.required_module;

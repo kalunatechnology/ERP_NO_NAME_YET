@@ -63,9 +63,6 @@ const CRM_TABS = [
   { id: "companies",  label: "Company Management",  icon: Building2  },
   { id: "contacts",   label: "Contact Management",  icon: Users      },
   { id: "contracts",  label: "Contract Management", icon: FileCheck  },
-  { id: "inbox",      label: "Customer Inbox",      icon: Inbox      },
-  { id: "tickets",    label: "Support Garansi",     icon: ShieldCheck },
-  { id: "engagement", label: "Feedback & CSAT",     icon: Star       },
 ];
 
 /* ── Shared Helpers ──────────────────────────────── */

@@ -26,6 +26,7 @@ const MODULE_ENTITLEMENT_ALIASES: Record<string, string[]> = {
   REQUESTS: ['REQUESTS', 'HRMS', 'HR'],
   SALES: ['SALES', 'CRM'],
   ASSETS: ['ASSETS', 'INVENTORY'],
+  SERVICE: ['SERVICE', 'CRM'],
 };
 
 function isSafeLegacyProjection(assignment: any): boolean {

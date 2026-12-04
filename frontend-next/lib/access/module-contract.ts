@@ -118,6 +118,7 @@ export function hasModuleEntitlement(
   if (["HR", "HRMS", "REQUESTS"].includes(module) && (set.has("HR") || set.has("HRMS") || set.has("REQUESTS"))) return true;
   if (module === "SALES" && set.has("CRM")) return true;
   if (module === "ASSETS" && set.has("INVENTORY")) return true;
+  if (module === "SERVICE" && set.has("CRM")) return true;
   return false;
 }
 
@@ -319,6 +320,7 @@ const MODULE_ASSIGNMENT_ALIASES: Partial<Record<ModuleCode, readonly ModuleCode[
   SALES: ["SALES", "CRM"],
   REQUESTS: ["REQUESTS", "HRMS", "HR"],
   ASSETS: ["ASSETS", "INVENTORY"],
+  SERVICE: ["SERVICE", "CRM"],
 };
 
 export function canRequestApi(url: string, access: FrontendAccessContext): boolean {
