@@ -432,6 +432,9 @@ publicAuthRouter.post('/passkey/login-verify', sensitiveAuthRateLimiter, async (
     const clientDataJSONB64 = String(req.body.clientDataJSON || '').trim();
     const authenticatorDataB64 = String(req.body.authenticatorData || '').trim();
     const signatureB64 = String(req.body.signature || '').trim();
+    if (!challengeToken || !credentialId || !clientDataJSONB64 || !authenticatorDataB64 || !signatureB64) {
+      throw new ValidationError('challenge_token, credential_id, clientDataJSON, authenticatorData, dan signature wajib diisi.');
+    }
 
     const parsedChallenge = verifyChallengeJwt<{ userId: string; challenge: string; rpId: string }>(
       challengeToken,
@@ -1452,15 +1455,15 @@ async function listUserRoles(req: Request, res: Response, next: NextFunction) {
 
 async function assignUserRole(req: Request, res: Response, next: NextFunction) {
   try {
+    if (!isSuperAdmin(req.user?.roles ?? [])) {
+      throw new ForbiddenError('Hanya Super Admin yang dapat mengangkat Company Admin.');
+    }
     const { userId } = req.params;
     const roleCode = req.params.roleCode || req.body?.role_code || req.body?.roleCode;
     if (!roleCode) throw new ValidationError('role_code wajib diisi.');
     const parsedRole = parseRoleCode(String(roleCode));
     if (parsedRole !== RoleCode.COMPANY_ADMIN) {
       throw new ForbiddenError('Role operasional dikelola melalui Role Profile per modul.');
-    }
-    if (!isSuperAdmin(req.user?.roles ?? [])) {
-      throw new ForbiddenError('Hanya Super Admin yang dapat mengangkat Company Admin.');
     }
     const companyId = req.companyId;
     if (!companyId) throw new ForbiddenError('Pilih company terlebih dahulu.');
@@ -2741,10 +2744,25 @@ function mountAccountResources(router: Router) {
   router.put('/users/:userId/module-access/:moduleCode', requireCompanyAdmin, requireCompanyContextForWrite, setUserModuleAccess);
   router.delete('/users/:userId/module-access/:moduleCode', requireCompanyAdmin, requireCompanyContextForWrite, resetUserModuleAccess);
   router.use('/users', requireAdminForWrite, requireCompanyContextForWrite, usersCrud());
-  router.use('/roles', requireAdminForWrite, rolesCrud());
+  router.use('/roles', requireAdminForWrite, (req, _res, next) => {
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase())) {
+      return next(new ForbiddenError('Role operasional global sudah dipensiunkan. Buat atau ubah Role Profile pada modul terkait.'));
+    }
+    return next();
+  }, rolesCrud());
   router.use('/permissions', requireSuperAdminForWrite, createCrudRouter({ modelName: 'iam_permission', searchFields: ['permission_code', 'module_code', 'resource_name'] }));
-  router.use('/user-roles', requireAdminForWrite, requireCompanyContextForWrite, userRolesCrud());
-  router.use('/role-permissions', requireAdminForWrite, requireCompanyContextForWrite, rolePermissionsCrud());
+  router.use('/user-roles', requireAdminForWrite, requireCompanyContextForWrite, (req, _res, next) => {
+    if (['POST', 'PUT', 'PATCH'].includes(req.method.toUpperCase()) && !isSuperAdmin(req.user?.roles ?? [])) {
+      return next(new ForbiddenError('Hanya Super Admin yang dapat mengelola role Company Admin.'));
+    }
+    return next();
+  }, userRolesCrud());
+  router.use('/role-permissions', requireAdminForWrite, requireCompanyContextForWrite, (req, _res, next) => {
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase())) {
+      return next(new ForbiddenError('Permission role global sudah dipensiunkan. Kelola capability melalui Role Profile per modul.'));
+    }
+    return next();
+  }, rolePermissionsCrud());
   router.use('/role-hierarchies', requireSuperAdminForWrite, createCrudRouter({ modelName: 'iam_role_hierarchy' }));
   router.use('/data-scope-policies', requireSuperAdminForWrite, createCrudRouter({ modelName: 'iam_data_scope_policy', searchFields: ['policy_code', 'module_code'] }));
   router.use('/role-data-scopes', requireSuperAdminForWrite, createCrudRouter({ modelName: 'iam_role_data_scope' }));
