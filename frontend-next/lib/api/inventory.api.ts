@@ -11,6 +11,8 @@ export interface InventoryDocument {
   file_size: number | string | bigint;
   checksum: string;
   created_at: string;
+  is_link?: boolean;
+  external_url?: string | null;
 }
 
 export interface InventoryProductCategory {
@@ -95,14 +97,23 @@ export async function loadInventoryDocuments(): Promise<InventoryDocument[]> {
   return Array.isArray(response.data) ? response.data : [];
 }
 
-export async function uploadInventoryDocument(payload: {
-  title: string;
-  category: string;
-  description?: string;
-  file_name: string;
-  mime_type: string;
-  content_base64: string;
-}) {
+export async function uploadInventoryDocument(
+  payload:
+    | {
+        title: string;
+        category: string;
+        description?: string;
+        file_name: string;
+        mime_type: string;
+        content_base64: string;
+      }
+    | {
+        title: string;
+        category: string;
+        description?: string;
+        external_url: string;
+      },
+) {
   return (await api.post("/api/v1/inventory/internal-documents", payload)).data as InventoryDocument;
 }
 

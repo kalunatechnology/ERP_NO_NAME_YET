@@ -737,6 +737,26 @@ inventoryRouter.use(
 );
 inventoryRouter.use('/outbox-events', createCrudRouter({ modelName: 'inv_outbox_event', readOnly: true }));
 
+const serializeInternalDocument = (row: {
+  id: string;
+  title: string;
+  category: string;
+  description: string;
+  file_name: string;
+  mime_type: string;
+  file_size: number;
+  checksum: string;
+  created_at: Date;
+  created_by_id: string | null;
+}) => {
+  const isLink = row.mime_type === 'text/uri-list';
+  return {
+    ...row,
+    is_link: isLink,
+    external_url: isLink ? row.file_name : null,
+  };
+};
+
 inventoryRouter.get('/internal-documents', async (req, res, next) => {
   try {
     if (!req.companyId) throw new ForbiddenError('Pilih company sebelum mengakses dokumen internal.');
@@ -746,36 +766,60 @@ inventoryRouter.get('/internal-documents', async (req, res, next) => {
       take: 200,
       select: { id: true, title: true, category: true, description: true, file_name: true, mime_type: true, file_size: true, checksum: true, created_at: true, created_by_id: true },
     });
-    res.json(rows);
+    res.json(rows.map(serializeInternalDocument));
   } catch (error) { next(error); }
 });
 
 inventoryRouter.post('/internal-documents', async (req, res, next) => {
   try {
     if (!req.companyId || !req.user?.id) throw new ForbiddenError('Pilih company dan user aktif sebelum mengunggah dokumen.');
-    const { title, category, description, file_name, mime_type, content_base64 } = req.body ?? {};
-    const safeName = typeof file_name === 'string' ? file_name.trim().replace(/[\\/\\r\\n\u0000]/g, '_') : '';
-    const normalizedMime = typeof mime_type === 'string' ? mime_type.trim().toLowerCase() : '';
-    const allowedMime = new Set([
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel', 'application/pdf',
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/msword', 'text/csv', 'text/plain', 'application/zip',
-      'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'video/webm', 'video/quicktime', 'audio/mpeg', 'audio/wav', 'audio/ogg',
-    ]);
-    if (!safeName || safeName.length > 255 || !allowedMime.has(normalizedMime) || typeof content_base64 !== 'string' || !content_base64 || content_base64.length > 9_900_000) throw new ValidationError('File tidak valid. Format yang didukung: dokumen, spreadsheet, gambar, audio, video, dan ZIP; ukuran maksimum 7 MB.');
-    const content = Buffer.from(content_base64, 'base64');
-    if (!content.length || content.length > 7 * 1024 * 1024 || content.toString('base64') !== content_base64) throw new ValidationError('Konten file tidak valid atau ukuran melebihi 7 MB.');
+    const { title, category, description, file_name, mime_type, content_base64, external_url } = req.body ?? {};
     const normalizedTitle = typeof title === 'string' ? title.trim() : '';
     if (!normalizedTitle || normalizedTitle.length > 200) throw new ValidationError('Judul dokumen wajib diisi dan maksimal 200 karakter.');
     const normalizedCategory = typeof category === 'string' ? category.trim().toUpperCase() : 'GENERAL';
     if (!normalizedCategory || normalizedCategory.length > 60) throw new ValidationError('Kategori dokumen tidak valid.');
+    const normalizedDescription = typeof description === 'string' ? description.trim().slice(0, 2000) : '';
+
+    const rawExternalUrl = typeof external_url === 'string' ? external_url.trim() : '';
+    let safeName = '';
+    let normalizedMime = '';
+    let content: Buffer<ArrayBuffer>;
+
+    if (rawExternalUrl) {
+      if (rawExternalUrl.length > 2000) throw new ValidationError('URL link maksimal 2000 karakter.');
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(rawExternalUrl);
+      } catch {
+        throw new ValidationError('Format URL link tidak valid. Gunakan awalan http:// atau https://.');
+      }
+      if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+        throw new ValidationError('URL link hanya mendukung protokol http:// atau https://.');
+      }
+      safeName = parsedUrl.toString();
+      normalizedMime = 'text/uri-list';
+      content = Buffer.from(safeName, 'utf8');
+    } else {
+      safeName = typeof file_name === 'string' ? file_name.trim().replace(/[\\/\\r\\n\u0000]/g, '_') : '';
+      normalizedMime = typeof mime_type === 'string' ? mime_type.trim().toLowerCase() : '';
+      const allowedMime = new Set([
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel', 'application/pdf',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/msword', 'text/csv', 'text/plain', 'application/zip',
+        'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'video/webm', 'video/quicktime', 'audio/mpeg', 'audio/wav', 'audio/ogg',
+      ]);
+      if (!safeName || safeName.length > 255 || !allowedMime.has(normalizedMime) || typeof content_base64 !== 'string' || !content_base64 || content_base64.length > 9_900_000) throw new ValidationError('File tidak valid. Format yang didukung: dokumen, spreadsheet, gambar, audio, video, dan ZIP; ukuran maksimum 7 MB.');
+      content = Buffer.from(content_base64, 'base64');
+      if (!content.length || content.length > 7 * 1024 * 1024 || content.toString('base64') !== content_base64) throw new ValidationError('Konten file tidak valid atau ukuran melebihi 7 MB.');
+    }
+
     const saved = await prisma.inv_internal_document.create({ data: {
       id: crypto.randomUUID(), tenant_id: req.user.tenant_id, company_id: req.companyId, created_by_id: req.user.id,
       title: normalizedTitle, category: normalizedCategory,
-      description: typeof description === 'string' ? description.trim().slice(0, 2000) : '',
+      description: normalizedDescription,
       file_name: safeName, mime_type: normalizedMime, file_size: content.length,
       checksum: crypto.createHash('sha256').update(content).digest('hex'), content,
     }, select: { id: true, title: true, category: true, description: true, file_name: true, mime_type: true, file_size: true, checksum: true, created_at: true, created_by_id: true } });
-    res.status(201).json(saved);
+    res.status(201).json(serializeInternalDocument(saved));
   } catch (error) { next(error); }
 });
 

@@ -2,7 +2,7 @@
 
 import { ChangeEvent, useCallback, useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
-import { Archive, Barcode, Download, FileAudio, FileImage, FileSpreadsheet, FileText, FileVideo, FolderOpen, LoaderCircle, Package, Plus, RefreshCw, Save, Upload, Warehouse as WarehouseIcon, X } from "lucide-react";
+import { Archive, Barcode, Download, ExternalLink, FileAudio, FileImage, FileSpreadsheet, FileText, FileVideo, FolderOpen, Link2, LoaderCircle, Package, Plus, RefreshCw, Save, Upload, Warehouse as WarehouseIcon, X } from "lucide-react";
 import toast from "react-hot-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
@@ -118,7 +118,8 @@ export default function InventoryClient() {
   const [warehouseForm, setWarehouseForm] = useState({ warehouse_code: "", warehouse_name: "", warehouse_type: "STANDARD", status: "ACTIVE" });
   const [locationForm, setLocationForm] = useState({ warehouse_id: "", location_code: "", location_name: "", location_type: "BIN", quality_hold: false, active: true });
   const [serialForm, setSerialForm] = useState({ serial_number: "", product_id: "", current_location_id: "", status: "IN_STOCK" });
-  const [documentForm, setDocumentForm] = useState({ title: "", category: "GENERAL", description: "" });
+  const [documentMode, setDocumentMode] = useState<"FILE" | "LINK">("FILE");
+  const [documentForm, setDocumentForm] = useState({ title: "", category: "GENERAL", description: "", external_url: "" });
   const [documentFile, setDocumentFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -281,16 +282,37 @@ export default function InventoryClient() {
     finally { setBusy(false); }
   };
 
-  const uploadDocument = async (file = documentFile, category = documentForm.category, title = documentForm.title, description = documentForm.description): Promise<boolean> => {
+  const uploadDocument = async (file = documentFile, category = documentForm.category, title = documentForm.title, description = documentForm.description, externalUrl = documentForm.external_url): Promise<boolean> => {
+    if (!title.trim()) { toast.error("Judul dokumen wajib diisi."); return false; }
+    if (documentMode === "LINK" && !file) {
+      const trimmedUrl = externalUrl.trim();
+      if (!trimmedUrl) { toast.error("Link / URL wajib diisi."); return false; }
+      try {
+        const parsed = new URL(trimmedUrl);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new Error("Protocol invalid");
+      } catch {
+        toast.error("Format URL link tidak valid. Gunakan awalan http:// atau https://.");
+        return false;
+      }
+      setBusy(true);
+      try {
+        await uploadInventoryDocument({ title: title.trim(), category, description, external_url: trimmedUrl });
+        toast.success("Link disimpan di ruang data internal.");
+        setDocumentForm({ title: "", category: "GENERAL", description: "", external_url: "" }); await reload();
+        return true;
+      } catch (error: any) { toast.error(error?.response?.data?.detail || "Link tidak berhasil disimpan."); }
+      finally { setBusy(false); }
+      return false;
+    }
+
     if (!file) { toast.error("Pilih file terlebih dahulu."); return false; }
     if (file.size > 7 * 1024 * 1024) { toast.error("Ukuran file maksimum 7 MB."); return false; }
-    if (!title.trim()) { toast.error("Judul dokumen wajib diisi."); return false; }
     setBusy(true);
     try {
       const content_base64 = await base64FromFile(file);
       await uploadInventoryDocument({ title: title.trim(), category, description, file_name: file.name, mime_type: inferMime(file), content_base64 });
       toast.success("Dokumen disimpan di ruang data internal.");
-      setDocumentFile(null); setDocumentForm({ title: "", category: "GENERAL", description: "" }); await reload();
+      setDocumentFile(null); setDocumentForm({ title: "", category: "GENERAL", description: "", external_url: "" }); await reload();
       return true;
     } catch (error: any) { toast.error(error?.response?.data?.detail || "Dokumen tidak berhasil diunggah."); }
     finally { setBusy(false); }
@@ -679,7 +701,28 @@ export default function InventoryClient() {
 
       {tab === "files" && <>
         <section className="rounded-xl border border-[#DCE3EB] bg-white p-4">
-          <h2 className="text-sm font-bold">Unggah file internal</h2><p className="mt-1 text-xs leading-5 text-text-secondary">Kelola dokumen, spreadsheet, gambar, video, audio, dan ZIP dalam ruang file per company. Maksimum 7 MB per file.</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold">Unggah file atau simpan link internal</h2>
+              <p className="mt-1 text-xs leading-5 text-text-secondary">Kelola dokumen, spreadsheet, gambar, video, audio, ZIP (maks. 7 MB), atau simpan link/URL eksternal dalam ruang data per company.</p>
+            </div>
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setDocumentMode("FILE")}
+                className={cn("inline-flex items-center gap-1 rounded-md px-3 py-1 font-medium transition-colors", documentMode === "FILE" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900")}
+              >
+                <Upload size={12} /> Unggah File
+              </button>
+              <button
+                type="button"
+                onClick={() => setDocumentMode("LINK")}
+                className={cn("inline-flex items-center gap-1 rounded-md px-3 py-1 font-medium transition-colors", documentMode === "LINK" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900")}
+              >
+                <Link2 size={12} /> Simpan Link
+              </button>
+            </div>
+          </div>
           <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <label className="text-xs font-medium">Judul *<input className="input mt-1 w-full" value={documentForm.title} onChange={(e) => setDocumentForm({ ...documentForm, title: e.target.value })} /></label>
             <div className="text-xs font-medium">
@@ -704,8 +747,17 @@ export default function InventoryClient() {
                 ]}
               />
             </div>
-            <label className="text-xs font-medium">Pilih file *<input className="input mt-1 w-full" type="file" accept=".xlsx,.xls,.pdf,.docx,.doc,.csv,.txt,.zip,.jpg,.jpeg,.png,.webp,.gif,.mp4,.webm,.mov,.mp3,.wav,.ogg" onChange={handleDocumentPick} /></label>
-            <div className="flex items-end"><button onClick={() => void uploadDocument()} disabled={busy || !documentFile} className="btn-primary flex w-full items-center justify-center gap-1 text-xs"><Upload size={13} /> Unggah ke Data Internal</button></div>
+            {documentMode === "FILE" ? (
+              <>
+                <label className="text-xs font-medium">Pilih file *<input className="input mt-1 w-full" type="file" accept=".xlsx,.xls,.pdf,.docx,.doc,.csv,.txt,.zip,.jpg,.jpeg,.png,.webp,.gif,.mp4,.webm,.mov,.mp3,.wav,.ogg" onChange={handleDocumentPick} /></label>
+                <div className="flex items-end"><button onClick={() => void uploadDocument()} disabled={busy || !documentFile} className="btn-primary flex w-full items-center justify-center gap-1 text-xs"><Upload size={13} /> Unggah ke Data Internal</button></div>
+              </>
+            ) : (
+              <>
+                <label className="text-xs font-medium">Link / URL *<input className="input mt-1 w-full" type="url" placeholder="https://drive.google.com/..." value={documentForm.external_url} onChange={(e) => setDocumentForm({ ...documentForm, external_url: e.target.value })} /></label>
+                <div className="flex items-end"><button onClick={() => void uploadDocument()} disabled={busy || !documentForm.external_url.trim()} className="btn-primary flex w-full items-center justify-center gap-1 text-xs"><Link2 size={13} /> Simpan Link ke Data Internal</button></div>
+              </>
+            )}
             <label className="text-xs font-medium sm:col-span-2 lg:col-span-4">Keterangan<textarea className="input mt-1 w-full" rows={2} maxLength={2000} value={documentForm.description} onChange={(e) => setDocumentForm({ ...documentForm, description: e.target.value })} /></label>
           </div>
         </section>
@@ -738,12 +790,36 @@ export default function InventoryClient() {
 }
 
 function DocumentRow({ document, onDownload }: { document: InventoryDocument; onDownload: () => void }) {
-  const Icon = document.mime_type.startsWith("video/") ? FileVideo
-    : document.mime_type.startsWith("image/") ? FileImage
-      : document.mime_type.startsWith("audio/") ? FileAudio
-        : document.mime_type.includes("sheet") || document.mime_type.includes("excel") || document.mime_type.includes("csv") ? FileSpreadsheet
-          : document.category === "OTHER" ? Archive : FileText;
-  return <div className="flex flex-wrap items-center justify-between gap-3 py-3"><div className="flex min-w-0 items-center gap-3"><span className="rounded-lg bg-blue-50 p-2 text-blue-700"><Icon size={16} /></span><div className="min-w-0"><p className="truncate text-xs font-semibold">{document.title}</p><p className="truncate text-2xs text-text-secondary">{document.file_name} · {document.category} · {Math.max(1, Math.round(Number(document.file_size) / 1024))} KB · {new Date(document.created_at).toLocaleDateString("id-ID")}</p>{document.description && <p className="mt-0.5 truncate text-2xs text-text-secondary">{document.description}</p>}</div></div><button onClick={onDownload} className="btn-ghost inline-flex items-center gap-1 text-xs"><Download size={13} /> Unduh</button></div>;
+  const isLink = Boolean(document.is_link || document.mime_type === "text/uri-list");
+  const rawUrl = document.external_url || document.file_name;
+  const safeHref = isLink && /^https?:\/\//i.test(rawUrl) ? rawUrl : null;
+  const Icon = isLink ? Link2
+    : document.mime_type.startsWith("video/") ? FileVideo
+      : document.mime_type.startsWith("image/") ? FileImage
+        : document.mime_type.startsWith("audio/") ? FileAudio
+          : document.mime_type.includes("sheet") || document.mime_type.includes("excel") || document.mime_type.includes("csv") ? FileSpreadsheet
+            : document.category === "OTHER" ? Archive : FileText;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+      <div className="flex min-w-0 items-center gap-3">
+        <span className="rounded-lg bg-blue-50 p-2 text-blue-700"><Icon size={16} /></span>
+        <div className="min-w-0">
+          <p className="truncate text-xs font-semibold">{document.title}</p>
+          <p className="truncate text-2xs text-text-secondary">
+            {rawUrl} · {document.category} · {isLink ? "Tautan" : `${Math.max(1, Math.round(Number(document.file_size) / 1024))} KB`} · {new Date(document.created_at).toLocaleDateString("id-ID")}
+          </p>
+          {document.description && <p className="mt-0.5 truncate text-2xs text-text-secondary">{document.description}</p>}
+        </div>
+      </div>
+      {safeHref ? (
+        <a href={safeHref} target="_blank" rel="noopener noreferrer" className="btn-ghost inline-flex items-center gap-1 text-xs">
+          <ExternalLink size={13} /> Buka Link
+        </a>
+      ) : (
+        <button onClick={onDownload} className="btn-ghost inline-flex items-center gap-1 text-xs"><Download size={13} /> Unduh</button>
+      )}
+    </div>
+  );
 }
 
 function Loading() { return <div className="flex items-center gap-2 py-8 text-sm text-text-secondary"><LoaderCircle size={16} className="animate-spin" /> Memuat data…</div>; }
