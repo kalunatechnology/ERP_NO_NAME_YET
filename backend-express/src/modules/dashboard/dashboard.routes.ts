@@ -91,9 +91,6 @@ async function canReadSection(req: Request, section: DashboardSection, allowedWi
   const moduleCode = section.toUpperCase();
   const enabled = new Set((req.user?.enabled_modules ?? []).map((item) => item.toUpperCase()));
   const activeRole = req.user?.active_role_code;
-  if (activeRole === RoleCode.COMPANY_ADMIN && (!allowedWidgets || allowedWidgets.size <= 1)) {
-    return false;
-  }
 
   if (!req.companyId || !enabled.has(moduleCode)) return false;
   const entitlement = await prisma.iam_company_module_access.findFirst({
@@ -112,6 +109,10 @@ async function canReadSection(req: Request, section: DashboardSection, allowedWi
     if (String(readOverride?.effect || '').toUpperCase() === 'DENY') return false;
     const hasRead = assignments.some((assignment: any) => hasModuleAssignmentCapability(assignment, 'READ'));
     return hasRead || String(readOverride?.effect || '').toUpperCase() === 'ALLOW';
+  }
+
+  if (activeRole === RoleCode.COMPANY_ADMIN && (!allowedWidgets || allowedWidgets.size <= 1)) {
+    return false;
   }
 
   if (section === 'projects') {
@@ -170,7 +171,13 @@ async function loadProjectBundle(req: Request, includeFinance: boolean, allowedW
     );
   }
 
-  const assignmentMode = req.moduleAccess?.accessMode === 'ASSIGNMENT';
+  const projectEntitlement = req.moduleAccess?.accessMode
+    ? { access_mode: req.moduleAccess.accessMode }
+    : await prisma.iam_company_module_access.findFirst({
+        where: { company_id: companyId, module_code: 'PROJECTS', enabled: true },
+        select: { access_mode: true },
+      });
+  const assignmentMode = String(projectEntitlement?.access_mode || 'LEGACY').toUpperCase() === 'ASSIGNMENT';
   const isCompanyPortfolioRole = !assignmentMode && ([
     RoleCode.SUPER_ADMIN,
     RoleCode.COMPANY_ADMIN,
