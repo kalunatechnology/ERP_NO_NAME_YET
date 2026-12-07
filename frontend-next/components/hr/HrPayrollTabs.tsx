@@ -13,6 +13,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CalendarDays,
+  Download,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import api from "@/lib/api/axios";
@@ -46,11 +47,33 @@ interface PayrollRun {
   run_number: string;
   period_start: string;
   period_end: string;
+  payment_date?: string | null;
   status: string;
   gross_total: number | string;
   deduction_total: number | string;
   net_total: number | string;
   finance_decision_note?: string | null;
+}
+
+interface PayslipItem {
+  id: string;
+  employee_number?: string;
+  employee_name?: string;
+  gross_salary: number | string;
+  allowances?: number | string;
+  overtime_hours?: number | string;
+  overtime_pay: number | string;
+  employee_tax?: number | string;
+  employee_bpjs?: number | string;
+  net_salary: number | string;
+  payroll_run?: {
+    run_number: string;
+    period_start?: string | null;
+    period_end?: string | null;
+    payment_date?: string | null;
+    status: string;
+    journal_entry_id?: string | null;
+  } | null;
 }
 
 interface EmployeeItem {
@@ -129,6 +152,106 @@ const overtimeEmployeeLabel = (overtime: Pick<OvertimeItem, "employee_name" | "e
   return number ? `Nama belum diisi (${number})` : "Nama karyawan belum diisi";
 };
 
+const formatPeriodDate = (value?: string | null) => {
+  if (!value) return "-";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return String(value);
+  return parsed.toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" });
+};
+
+const formatPayslipPeriod = (run?: PayslipItem["payroll_run"]) => {
+  if (!run?.period_start && !run?.period_end) return "Periode tidak tersedia";
+  return `${formatPeriodDate(run.period_start)} – ${formatPeriodDate(run.period_end)}`;
+};
+
+const escapePayslipHtml = (text: unknown) =>
+  String(text ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
+function downloadPayslipPdf(slip: PayslipItem) {
+  const printWindow = window.open("", "_blank", "width=820,height=700");
+  if (!printWindow) {
+    toast.error("Pop-up diblokir browser. Izinkan pop-up untuk mengunduh/mencetak slip gaji.");
+    return;
+  }
+
+  const runNumber = slip.payroll_run?.run_number || "SLIP-GAJI";
+  const periodLabel = formatPayslipPeriod(slip.payroll_run);
+  const paymentDateLabel = slip.payroll_run?.payment_date ? formatPeriodDate(slip.payroll_run.payment_date) : "-";
+  const statusLabel = slip.payroll_run?.status || "-";
+  const allowances = Number(slip.allowances ?? 0);
+  const tax = Number(slip.employee_tax ?? 0);
+  const bpjs = Number(slip.employee_bpjs ?? 0);
+  const employeeName = slip.employee_name || "-";
+  const employeeNumber = slip.employee_number || "-";
+
+  const html = `<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <title>Slip Gaji ${escapePayslipHtml(runNumber)}</title>
+  <style>
+    body { font-family: Arial, sans-serif; color: #0f172a; margin: 32px; font-size: 13px; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #163d64; padding-bottom: 12px; margin-bottom: 20px; }
+    .title { font-size: 20px; font-weight: 700; color: #163d64; margin: 0; }
+    .subtitle { color: #475569; margin-top: 4px; font-size: 12px; }
+    .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; background: #ecfdf5; color: #047857; font-weight: 700; font-size: 11px; }
+    .meta { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+    .meta td { padding: 4px 0; }
+    .meta td.label { color: #64748b; width: 150px; }
+    .items { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    .items th, .items td { border: 1px solid #cbd5e1; padding: 8px 12px; text-align: left; }
+    .items th { background: #f8fafc; color: #1e293b; font-size: 12px; }
+    .items td.amount, .items th.amount { text-align: right; font-variant-numeric: tabular-nums; }
+    .total-row td { font-weight: 700; background: #f0fdf4; color: #065f46; font-size: 14px; }
+    .footer { margin-top: 28px; font-size: 11px; color: #64748b; border-top: 1px dashed #cbd5e1; padding-top: 10px; }
+    @media print { body { margin: 16px; } }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <h1 class="title">SLIP GAJI KARYAWAN</h1>
+      <div class="subtitle">No. Referensi: <strong>${escapePayslipHtml(runNumber)}</strong></div>
+    </div>
+    <span class="badge">${escapePayslipHtml(statusLabel)}</span>
+  </div>
+  <table class="meta">
+    <tr><td class="label">Nama Karyawan</td><td>: <strong>${escapePayslipHtml(employeeName)}</strong></td></tr>
+    <tr><td class="label">NIK / ID Karyawan</td><td>: ${escapePayslipHtml(employeeNumber)}</td></tr>
+    <tr><td class="label">Periode Gaji</td><td>: <strong>${escapePayslipHtml(periodLabel)}</strong></td></tr>
+    <tr><td class="label">Tanggal Pembayaran</td><td>: ${escapePayslipHtml(paymentDateLabel)}</td></tr>
+  </table>
+  <table class="items">
+    <thead>
+      <tr><th>Komponen</th><th class="amount">Nominal</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Gaji Pokok</td><td class="amount">${escapePayslipHtml(formatIdr(slip.gross_salary))}</td></tr>
+      ${allowances > 0 ? `<tr><td>Tunjangan</td><td class="amount">${escapePayslipHtml(formatIdr(allowances))}</td></tr>` : ""}
+      <tr><td>Lembur (${escapePayslipHtml(slip.overtime_hours ?? 0)} jam)</td><td class="amount">${escapePayslipHtml(formatIdr(slip.overtime_pay))}</td></tr>
+      ${tax > 0 ? `<tr><td>Potongan Pajak (PPh)</td><td class="amount">- ${escapePayslipHtml(formatIdr(tax))}</td></tr>` : ""}
+      ${bpjs > 0 ? `<tr><td>Potongan BPJS Karyawan</td><td class="amount">- ${escapePayslipHtml(formatIdr(bpjs))}</td></tr>` : ""}
+      <tr class="total-row"><td>Total Diterima (Net Salary)</td><td class="amount">${escapePayslipHtml(formatIdr(slip.net_salary))}</td></tr>
+    </tbody>
+  </table>
+  <div class="footer">Dokumen ini dihasilkan dari sistem HR &amp; Payroll pada ${escapePayslipHtml(new Date().toLocaleString("id-ID"))}. Pilih &ldquo;Save as PDF&rdquo; pada dialog cetak untuk menyimpan file PDF.</div>
+</body>
+</html>`;
+
+  printWindow.document.open();
+  printWindow.document.write(html);
+  printWindow.document.close();
+  printWindow.focus();
+  setTimeout(() => {
+    printWindow.print();
+  }, 200);
+}
+
 interface HrPayrollTabsProps {
   section: "overtime" | "ops" | "lead";
   hrTier: number;
@@ -145,7 +268,7 @@ export function HrPayrollTabs({ section, hrTier, financeTier }: HrPayrollTabsPro
   const [overtimeRateEdits, setOvertimeRateEdits] = useState<Record<string, string>>({});
   const [savingEmployeeOvertimeRates, setSavingEmployeeOvertimeRates] = useState<Record<string, boolean>>({});
   const [savedEmployeeOvertimeRates, setSavedEmployeeOvertimeRates] = useState<Record<string, boolean>>({});
-  const [myPayslips, setMyPayslips] = useState<any[]>([]);
+  const [myPayslips, setMyPayslips] = useState<PayslipItem[]>([]);
   const [companyOvertimes, setCompanyOvertimes] = useState<OvertimeItem[]>([]);
   const [selectedOvertime, setSelectedOvertime] = useState<OvertimeItem | null>(null);
   const [payrollRuns, setPayrollRuns] = useState<PayrollRun[]>([]);
@@ -480,16 +603,32 @@ export function HrPayrollTabs({ section, hrTier, financeTier }: HrPayrollTabsPro
                 <div className="p-6 text-center text-slate-500">Belum ada slip gaji berstatus POSTED/PAID.</div>
               ) : (
                 myPayslips.map((slip) => (
-                  <div key={slip.id} className="p-4 flex items-center justify-between gap-3">
-                    <div>
-                      <div className="font-mono font-bold text-slate-900">{slip.payroll_run?.run_number}</div>
+                  <div key={slip.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-bold text-slate-900">{slip.payroll_run?.run_number}</span>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                          <CalendarDays size={11} /> Periode: {formatPayslipPeriod(slip.payroll_run)}
+                        </span>
+                      </div>
                       <div className="text-slate-500">
                         Gaji Pokok: {formatIdr(slip.gross_salary)} • Lembur ({slip.overtime_hours ?? 0}j): {formatIdr(slip.overtime_pay)}
+                        {slip.payroll_run?.payment_date ? ` • Dibayar: ${formatPeriodDate(slip.payroll_run.payment_date)}` : ""}
                       </div>
                     </div>
-                    <div className="text-right">
-                      <div className="font-bold text-emerald-700">{formatIdr(slip.net_salary)}</div>
-                      <div className="text-[10px] text-slate-500">{slip.payroll_run?.status}</div>
+                    <div className="flex items-center gap-3 ml-auto">
+                      <div className="text-right">
+                        <div className="font-bold text-emerald-700">{formatIdr(slip.net_salary)}</div>
+                        <div className="text-[10px] text-slate-500">{slip.payroll_run?.status}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => downloadPayslipPdf(slip)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-1.5 text-xs font-semibold text-[#163D64] cursor-pointer transition-colors"
+                        title="Unduh atau cetak slip gaji sebagai PDF"
+                      >
+                        <Download size={13} /> Unduh PDF
+                      </button>
                     </div>
                   </div>
                 ))

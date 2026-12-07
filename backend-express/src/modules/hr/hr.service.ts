@@ -698,7 +698,7 @@ export class HrService {
       where: { company_id: companyId, employee_id: emp.id, payroll_run: { status: { in: ['POSTED', 'PAID'] } } },
       include: {
         payroll_run: {
-          select: { run_number: true, period_start: true, period_end: true, status: true, journal_entry_id: true },
+          select: { run_number: true, period_start: true, period_end: true, payment_date: true, status: true, journal_entry_id: true },
         },
       },
       orderBy: { created_at: 'desc' },
