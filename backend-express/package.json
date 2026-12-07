@@ -1,6 +1,6 @@
 {
   "name": "erp-backend-express",
-  "version": "1.0.0",
+  "version": "0.8.0-beta",
   "description": "ERP Backend — Express.js + TypeScript + Prisma (100% Parity with Django REST Framework)",
   "main": "dist/server.js",
   "scripts": {
