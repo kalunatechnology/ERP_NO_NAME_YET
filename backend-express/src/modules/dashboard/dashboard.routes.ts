@@ -171,25 +171,26 @@ async function loadProjectBundle(req: Request, includeFinance: boolean, allowedW
     );
   }
 
-  const projectEntitlement = req.moduleAccess?.accessMode
-    ? { access_mode: req.moduleAccess.accessMode }
-    : await prisma.iam_company_module_access.findFirst({
+  const assignmentMode = req.moduleAccess?.accessMode === 'ASSIGNMENT';
+  const companyAdminAssignmentMode = activeRole === RoleCode.COMPANY_ADMIN && !assignmentMode
+    ? String((await prisma.iam_company_module_access.findFirst({
         where: { company_id: companyId, module_code: 'PROJECTS', enabled: true },
         select: { access_mode: true },
-      });
-  const assignmentMode = String(projectEntitlement?.access_mode || 'LEGACY').toUpperCase() === 'ASSIGNMENT';
-  const isCompanyPortfolioRole = !assignmentMode && ([
+      }))?.access_mode || 'LEGACY').toUpperCase() === 'ASSIGNMENT'
+    : false;
+  const effectiveAssignmentMode = assignmentMode || companyAdminAssignmentMode;
+  const isCompanyPortfolioRole = !effectiveAssignmentMode && ([
     RoleCode.SUPER_ADMIN,
     RoleCode.COMPANY_ADMIN,
     RoleCode.DIRECTOR,
     RoleCode.OPERATIONAL_MANAGER,
   ] as RoleCode[]).includes(activeRole as RoleCode);
-  const isProjectManagerRole = !assignmentMode && activeRole === RoleCode.PROJECT_MANAGER;
+  const isProjectManagerRole = !effectiveAssignmentMode && activeRole === RoleCode.PROJECT_MANAGER;
   const projectsAssignment = (req.user as any)?.module_assignments?.find(
     (m: any) => String(m.module_code || '').toUpperCase() === 'PROJECTS'
   );
   const hasProjectsManagerTier = Boolean(projectsAssignment && String(projectsAssignment.data_scope || '').toUpperCase() === 'ALL'
-    && (!assignmentMode || (isUsableModuleAssignment(projectsAssignment, 'PROJECTS')
+    && (!effectiveAssignmentMode || (isUsableModuleAssignment(projectsAssignment, 'PROJECTS')
       && hasModuleAssignmentCapability(projectsAssignment, 'READ'))));
   const isOperationalUser =
     !isCompanyPortfolioRole && !isProjectManagerRole && !hasProjectsManagerTier;
