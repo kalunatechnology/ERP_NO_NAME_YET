@@ -256,9 +256,10 @@ interface HrPayrollTabsProps {
   section: "overtime" | "ops" | "lead";
   hrTier: number;
   financeTier: number;
+  companyHasFinance?: boolean;
 }
 
-export function HrPayrollTabs({ section, hrTier, financeTier }: HrPayrollTabsProps) {
+export function HrPayrollTabs({ section, hrTier, financeTier, companyHasFinance = true }: HrPayrollTabsProps) {
   const [loading, setLoading] = useState(true);
   const [myOvertimes, setMyOvertimes] = useState<OvertimeItem[]>([]);
   const [myOvertimePricing, setMyOvertimePricing] = useState<MyOvertimePricing>({ configured: false, overtime_hourly_rate: null });
@@ -465,7 +466,7 @@ export function HrPayrollTabs({ section, hrTier, financeTier }: HrPayrollTabsPro
     <div className="hr-payroll-scope space-y-5">
       <div className="flex items-center justify-between">
         <p className="text-xs font-semibold text-slate-500">
-          Otoritas HR Tier {hrTier} {financeTier <= 1 ? "• Akses Review Finance Aktif" : ""}
+          Otoritas HR Tier {hrTier} {!companyHasFinance ? "• Mode Mandiri HR (Tanpa Modul Finance)" : financeTier <= 1 ? "• Akses Review Finance Aktif" : ""}
         </p>
         <button
           type="button"
@@ -710,7 +711,9 @@ export function HrPayrollTabs({ section, hrTier, financeTier }: HrPayrollTabsPro
                     </div>
                     {hrTier === 2 && run.status === "DRAFT" && (
                       <span className="text-[11px] font-medium text-amber-700">
-                        Menunggu persetujuan &amp; pengiriman ke Finance oleh HR Tier 1
+                        {companyHasFinance
+                          ? "Menunggu persetujuan & pengiriman ke Finance oleh HR Tier 1"
+                          : "Menunggu verifikasi & konfirmasi gaji oleh HR Tier 1"}
                       </span>
                     )}
                   </div>
@@ -805,7 +808,9 @@ export function HrPayrollTabs({ section, hrTier, financeTier }: HrPayrollTabsPro
 
           <div className="min-w-0 rounded-2xl border border-[#E2E8F0] bg-white overflow-hidden lg:col-span-4">
             <div className="p-4 border-b border-slate-200 font-bold text-sm text-[#163D64]">
-              Payroll Runs — HR-ACC &amp; Gerbang Review Finance (COA 6101 &amp; GL)
+              {companyHasFinance
+                ? "Payroll Runs — HR-ACC & Gerbang Review Finance (COA 6101 & GL)"
+                : "Payroll Runs — Verifikasi & Konfirmasi Gaji (Mode Mandiri HR)"}
             </div>
             <div className="divide-y divide-slate-100 text-xs">
               {payrollRuns.length === 0 ? (
@@ -832,7 +837,7 @@ export function HrPayrollTabs({ section, hrTier, financeTier }: HrPayrollTabsPro
                           <button
                             type="button"
                             onClick={async () => {
-                              if (!window.confirm(`Hapus payroll ${run.run_number} sebelum HR-ACC?`)) return;
+                              if (!window.confirm(`Hapus payroll ${run.run_number} sebelum verifikasi HR?`)) return;
                               try {
                                 await api.delete(`/api/v1/hr/payroll/${run.id}`);
                                 toast.success(`Payroll ${run.run_number} dihapus.`);
@@ -845,24 +850,59 @@ export function HrPayrollTabs({ section, hrTier, financeTier }: HrPayrollTabsPro
                           >
                             Hapus
                           </button>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              try {
-                                await api.post(`/api/v1/hr/payroll/${run.id}/hr-approve`);
-                                toast.success("Payroll di-ACC Kepala HR (HR_APPROVED).");
-                                await loadData();
-                              } catch (err: unknown) {
-                                toast.error(err instanceof Error ? err.message : "Gagal HR-ACC.");
-                              }
-                            }}
-                            className="rounded-lg bg-[#0876CD] px-3 py-1.5 text-[11px] font-semibold text-white cursor-pointer"
-                          >
-                            HR-ACC
-                          </button>
+                          {companyHasFinance ? (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await api.post(`/api/v1/hr/payroll/${run.id}/hr-approve`);
+                                  toast.success("Payroll di-ACC Kepala HR (HR_APPROVED).");
+                                  await loadData();
+                                } catch (err: unknown) {
+                                  toast.error(err instanceof Error ? err.message : "Gagal HR-ACC.");
+                                }
+                              }}
+                              className="rounded-lg bg-[#0876CD] px-3 py-1.5 text-[11px] font-semibold text-white cursor-pointer"
+                            >
+                              HR-ACC
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await api.post(`/api/v1/hr/payroll/${run.id}/hr-confirm`);
+                                  toast.success("Payroll diverifikasi & dikonfirmasi oleh HR Tier 1 (PAID). Slip gaji siap diakses karyawan.");
+                                  await loadData();
+                                } catch (err: unknown) {
+                                  toast.error(err instanceof Error ? err.message : "Gagal memverifikasi & mengonfirmasi payroll.");
+                                }
+                              }}
+                              className="rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-[11px] font-semibold text-white cursor-pointer"
+                            >
+                              Verifikasi &amp; Konfirmasi Gaji
+                            </button>
+                          )}
                         </>
                       )}
-                      {financeTier <= 1 && run.status === "HR_APPROVED" && (
+                      {!companyHasFinance && hrTier === 1 && (run.status === "HR_APPROVED" || run.status === "APPROVED") && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await api.post(`/api/v1/hr/payroll/${run.id}/hr-confirm`);
+                              toast.success("Payroll diverifikasi & dikonfirmasi oleh HR Tier 1 (PAID). Slip gaji siap diakses karyawan.");
+                              await loadData();
+                            } catch (err: unknown) {
+                              toast.error(err instanceof Error ? err.message : "Gagal memverifikasi & mengonfirmasi payroll.");
+                            }
+                          }}
+                          className="rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-[11px] font-semibold text-white cursor-pointer"
+                        >
+                          Verifikasi &amp; Konfirmasi Gaji
+                        </button>
+                      )}
+                      {companyHasFinance && financeTier <= 1 && run.status === "HR_APPROVED" && (
                         <>
                           <button
                             type="button"
@@ -899,7 +939,7 @@ export function HrPayrollTabs({ section, hrTier, financeTier }: HrPayrollTabsPro
                           </button>
                         </>
                       )}
-                      {financeTier <= 1 && run.status === "APPROVED" && (
+                      {companyHasFinance && financeTier <= 1 && run.status === "APPROVED" && (
                         <button
                           type="button"
                           onClick={async () => {

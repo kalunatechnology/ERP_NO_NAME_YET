@@ -39,6 +39,7 @@ async function runTests() {
     '/overtimes/:id/approve',
     '/overtimes/:id/reject',
     '/payroll/:id/hr-approve',
+    '/payroll/:id/hr-confirm',
     '/employees',
     '/cost-centers',
     '/employees/:id',
@@ -54,6 +55,7 @@ async function runTests() {
   const origExecute = prisma.$executeRawUnsafe;
   const origFindFirst = prisma.fin_payroll_run.findFirst;
   const origUpdate = prisma.fin_payroll_run.update;
+  const origModuleAccessFindFirst = prisma.iam_company_module_access.findFirst;
 
   let mockRun: any = {
     id: 'run-1',
@@ -61,6 +63,7 @@ async function runTests() {
     status: 'DRAFT',
     created_by_id: 'hr-staff-1',
   };
+  let mockFinanceEnabled = true;
 
   try {
     (prisma as any).$executeRawUnsafe = async () => 0;
@@ -69,6 +72,8 @@ async function runTests() {
       mockRun = { ...mockRun, ...data };
       return mockRun;
     };
+    (prisma.iam_company_module_access as any).findFirst = async () =>
+      mockFinanceEnabled ? { id: 'mod-fin-1' } : null;
 
     // Self HR-ACC must be rejected (SoD)
     await assert.rejects(
@@ -89,10 +94,24 @@ async function runTests() {
     await HrService.hrApprovePayrollRun('comp-1', 'run-1', 'hr-lead-1');
     const finApproved = await HrService.financeReviewPayrollRun('comp-1', 'run-1', 'fin-1', 'APPROVE', 'Budget 6100 OK');
     assert.equal(finApproved.status, 'APPROVED');
+
+    // hrConfirmPayrollRun must be rejected when company has active FINANCE module
+    await assert.rejects(
+      () => HrService.hrConfirmPayrollRun('comp-1', 'run-1', 'hr-lead-1'),
+      /modul Finance aktif/i,
+    );
+
+    // When company does NOT have FINANCE module, HR Tier 1 can confirm directly to PAID
+    mockFinanceEnabled = false;
+    mockRun = { id: 'run-2', company_id: 'comp-2', status: 'DRAFT', created_by_id: 'hr-staff-2' };
+    const confirmedDirect = await HrService.hrConfirmPayrollRun('comp-2', 'run-2', 'hr-lead-2');
+    assert.equal(confirmedDirect.status, 'PAID');
+    assert.equal(confirmedDirect.approved_by_id, 'hr-lead-2');
   } finally {
     (prisma as any).$executeRawUnsafe = origExecute;
     (prisma.fin_payroll_run as any).findFirst = origFindFirst;
     (prisma.fin_payroll_run as any).update = origUpdate;
+    (prisma.iam_company_module_access as any).findFirst = origModuleAccessFindFirst;
   }
 
   console.log('hr-module.unit.ts: ALL PASSED');

@@ -660,6 +660,40 @@ export class HrService {
     });
   }
 
+  /**
+   * Tier 1 HR (Mode Mandiri tanpa Finance):
+   * Memverifikasi & mengonfirmasi payroll langsung hingga PAID ketika perusahaan tidak mengaktifkan modul FINANCE.
+   */
+  static async hrConfirmPayrollRun(companyId: string, runId: string, hrLeadId: string) {
+    await ensureHrTables();
+    const financeAccess = await prisma.iam_company_module_access.findFirst({
+      where: { company_id: companyId, module_code: 'FINANCE', enabled: true },
+      select: { id: true },
+    });
+    if (financeAccess) {
+      throw new ForbiddenError('Perusahaan memiliki modul Finance aktif; verifikasi dan posting gaji harus melalui Finance.');
+    }
+    const run = await prisma.fin_payroll_run.findFirst({ where: { id: runId, company_id: companyId } });
+    if (!run) throw new NotFoundError('Payroll run');
+    if (!['DRAFT', 'HR_APPROVED', 'APPROVED'].includes(run.status)) {
+      throw new ConflictError('Payroll run sudah diverifikasi atau dibayarkan.');
+    }
+    const now = new Date();
+    return prisma.fin_payroll_run.update({
+      where: { id: runId },
+      data: {
+        status: 'PAID',
+        hr_approved_by_id: run.hr_approved_by_id || hrLeadId,
+        hr_approved_at: run.hr_approved_at || now,
+        approved_by_id: hrLeadId,
+        approved_at: now,
+        payment_date: run.payment_date || now,
+        finance_decision_note:
+          run.finance_decision_note || 'Diverifikasi & dikonfirmasi langsung oleh HR Tier 1 (tanpa modul Finance).',
+      },
+    });
+  }
+
   /** Finance: Menentukan apakah payroll dari HR di-ACC (siap posting GL) atau ditolak ke DRAFT. */
   static async financeReviewPayrollRun(
     companyId: string,

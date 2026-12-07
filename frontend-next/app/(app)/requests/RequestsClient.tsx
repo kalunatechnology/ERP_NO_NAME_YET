@@ -54,6 +54,10 @@ export default function RequestsClient(){
     if (finAssignment) return Number(finAssignment.tier_level ?? 3);
     return userRole === "finance" ? 1 : 99;
   }, [user?.module_assignments, userRole]);
+  const companyHasFinance = useMemo(
+    () => (user?.enabled_modules ?? []).some((m) => String(m || "").toUpperCase() === "FINANCE"),
+    [user?.enabled_modules],
+  );
   const canDeleteMeeting = userRole === "super_admin" || hrTier <= 2;
   const [activeTab,setActiveTab]=useState<'meeting'|'request'|'overtime'|'hr_ops'|'hr_lead'>('meeting');
   const [meetingView, setMeetingView] = useState<'cards' | 'table'>('cards');
@@ -736,6 +740,7 @@ export default function RequestsClient(){
           section={activeTab === 'overtime' ? 'overtime' : activeTab === 'hr_ops' ? 'ops' : 'lead'}
           hrTier={hrTier}
           financeTier={financeTier}
+          companyHasFinance={companyHasFinance}
         />
       )}
 

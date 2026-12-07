@@ -192,6 +192,16 @@ hrRouter.post('/payroll/:id/hr-approve', requireModuleTier('HR', 1), async (req,
   }
 });
 
+// --- TIER 1 EKSKLUSIF (TANPA FINANCE): Verifikasi & Konfirmasi Gaji Mandiri oleh HR ---
+hrRouter.post('/payroll/:id/hr-confirm', requireModuleTier('HR', 1), async (req, res, next) => {
+  try {
+    const data = await HrService.hrConfirmPayrollRun(req.companyId!, req.params.id, req.user!.id);
+    res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
 hrRouter.get('/employees', requireModuleTier('HR', 2), async (req, res, next) => {
   try {
     const results = await PayrollService.listEmployees(req.companyId!);
