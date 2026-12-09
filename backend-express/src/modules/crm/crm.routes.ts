@@ -1782,14 +1782,27 @@ crmRouter.post('/opportunities/:id/mark-lost', async (req: Request, res: Respons
         where: { opportunity_id: opportunity.id, company_id: companyId },
         select: { id: true, status: true },
       });
-      const activeQuotationIds = quotations
-        .filter((quotation) => ['PENDING_APPROVAL', 'SENT', 'ACCEPTED', 'CONVERTED'].includes(String(quotation.status || '').toUpperCase()))
-        .map((quotation) => quotation.id);
-      if (activeQuotationIds.length) {
-        throw new ConflictError('Opportunity memiliki quotation yang sudah dikirim/diterima. Selesaikan atau batalkan quotation terlebih dahulu.');
-      }
-      const orders = await tx.sales_order.findMany({ where: { quotation_id: { in: quotations.map((quotation) => quotation.id) }, company_id: companyId }, select: { id: true } });
+      const orders = quotations.length
+        ? await tx.sales_order.findMany({ where: { quotation_id: { in: quotations.map((quotation) => quotation.id) }, company_id: companyId }, select: { id: true } })
+        : [];
       if (orders.length) throw new ConflictError('Opportunity sudah memiliki Sales Order dan tidak dapat ditandai kalah.');
+
+      const hasConvertedQuotation = quotations.some(
+        (quotation) => String(quotation.status || '').toUpperCase() === 'CONVERTED',
+      );
+      if (hasConvertedQuotation) {
+        throw new ConflictError('Opportunity memiliki quotation yang sudah dikonversi dan tidak dapat ditandai kalah.');
+      }
+
+      const cancellableQuotationIds = quotations
+        .filter((quotation) => ['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'SENT', 'ACCEPTED'].includes(String(quotation.status || '').toUpperCase()))
+        .map((quotation) => quotation.id);
+      if (cancellableQuotationIds.length) {
+        await tx.sales_quotation.updateMany({
+          where: { id: { in: cancellableQuotationIds }, company_id: companyId },
+          data: { status: 'CANCELLED' },
+        });
+      }
 
       const now = new Date();
       const [fromStage, toStage] = await Promise.all([
