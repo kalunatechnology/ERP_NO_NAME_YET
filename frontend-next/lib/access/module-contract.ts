@@ -255,9 +255,11 @@ export function getApiAccessContract(url: string): ApiAccessContract | undefined
   if (/^\/api\/v1\/requests\/[^/]+\/disburse\/?$/i.test(path)) {
     return { prefix: path, module: "REQUESTS", roles: [ROLE_CODES.finance], allowDelegation: false };
   }
-  if (/^\/api\/v1\/crm\/opportunities\/[^/]+\/executive-override\/?$/i.test(path)
-      || /^\/api\/v1\/crm\/executive-approvals\/[^/]+\/(?:decide|approve|reject)\/?$/i.test(path)) {
+  if (/^\/api\/v1\/crm\/opportunities\/[^/]+\/executive-override\/?$/i.test(path)) {
     return { prefix: path, module: "CRM", roles: [ROLE_CODES.director], allowDelegation: false };
+  }
+  if (/^\/api\/v1\/crm\/executive-approvals\/[^/]+\/(?:decide|approve|reject)\/?$/i.test(path)) {
+    return { prefix: path, module: "CRM", roles: [ROLE_CODES.director, ROLE_CODES.crmLead], allowDelegation: false };
   }
   const workflow = path.match(/^\/api\/v1\/commands\/workflow\/(?:transitions|execute)\/([^/]+)/i)?.[1]?.toUpperCase();
   if (workflow === "PROJECT") return { prefix: path, module: "PROJECTS" };

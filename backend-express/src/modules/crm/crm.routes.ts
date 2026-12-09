@@ -27,6 +27,16 @@ crmRouter.get('/periods', (req, res, next) => {
 });
 
 const activeCRMRole = (req: Request) => String(req.user?.active_role_code ?? '').trim().toUpperCase().replace(/^ROLE-/, '');
+const isCrmTier1 = (req: Request) =>
+  isSuperAdmin(req.user?.roles ?? [])
+  || isCompanyAdmin(req.user?.roles ?? [])
+  || activeCRMRole(req) === RoleCode.CRM_LEAD
+  || activeCRMRole(req) === RoleCode.DIRECTOR
+  || (req.user?.module_assignments ?? []).some((assignment: any) =>
+    ['CRM', 'SALES'].includes(String(assignment.module_code || '').trim().toUpperCase())
+    && isUsableModuleAssignment(assignment)
+    && Number(assignment.tier_level) === 1,
+  );
 const normalizeOptionalCustomerEmail = (value: unknown) => {
   const email = String(value ?? '').trim().toLowerCase();
   return ['-', '—', '–', 'n/a', 'na', 'null'].includes(email) ? '' : email;
@@ -246,6 +256,9 @@ crmRouter.put('/parties/:partyId/projects', async (req, res, next) => {
 });
 
 async function decideExecutiveApproval(req: Request, decision: 'APPROVED' | 'REJECTED') {
+  if (!isCrmTier1(req)) {
+    throw new ForbiddenError('Hanya CRM Lead (Tier 1) atau Direktur yang dapat memutuskan persetujuan quotation.');
+  }
   const companyId = activeCompanyId(req);
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM crm_executive_approval WHERE id = ${req.params.id} AND company_id = ${companyId} FOR UPDATE`;
@@ -950,7 +963,7 @@ crmRouter.get('/opportunities/:id/customer-360', async (req: Request, res: Respo
  * Data/side effects: Uses Prisma model(s) `crm_executive_approval` in the handler path.
  * Errors: Expected failures are forwarded to the global error middleware through `next` or the route's explicit error response.
  */
-crmRouter.post('/executive-approvals/:id/decide', requireActiveRole(RoleCode.DIRECTOR), async (req: Request, res: Response, next: NextFunction) => {
+crmRouter.post('/executive-approvals/:id/decide', requireActiveRole(RoleCode.DIRECTOR, RoleCode.CRM_LEAD), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const companyId = activeCompanyId(req);
     const approval = await prisma.crm_executive_approval.findFirst({
@@ -977,7 +990,7 @@ crmRouter.post('/executive-approvals/:id/decide', requireActiveRole(RoleCode.DIR
  * Data/side effects: Uses Prisma model(s) `crm_executive_approval` in the handler path.
  * Errors: Expected failures are forwarded to the global error middleware through `next` or the route's explicit error response.
  */
-crmRouter.post('/executive-approvals/:id/approve', requireActiveRole(RoleCode.DIRECTOR), async (req: Request, res: Response, next: NextFunction) => {
+crmRouter.post('/executive-approvals/:id/approve', requireActiveRole(RoleCode.DIRECTOR, RoleCode.CRM_LEAD), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const updated = await decideExecutiveApproval(req, 'APPROVED');
     res.json(updated);
@@ -994,7 +1007,7 @@ crmRouter.post('/executive-approvals/:id/approve', requireActiveRole(RoleCode.DI
  * Data/side effects: Uses Prisma model(s) `crm_executive_approval` in the handler path.
  * Errors: Expected failures are forwarded to the global error middleware through `next` or the route's explicit error response.
  */
-crmRouter.post('/executive-approvals/:id/reject', requireActiveRole(RoleCode.DIRECTOR), async (req: Request, res: Response, next: NextFunction) => {
+crmRouter.post('/executive-approvals/:id/reject', requireActiveRole(RoleCode.DIRECTOR, RoleCode.CRM_LEAD), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const updated = await decideExecutiveApproval(req, 'REJECTED');
     res.json(updated);
@@ -1489,8 +1502,10 @@ crmRouter.delete('/customer-inquiries/:id', async (req: Request, res: Response, 
     const activeRoleCode = String(req.user?.active_role_code ?? '').trim().toUpperCase().replace(/^ROLE-/, '');
     const hasAssignedGlobalDelete = (req.user?.module_assignments ?? []).some((assignment: any) =>
       isUsableModuleAssignment(assignment, 'CRM')
-      && String(assignment.data_scope || '').trim().toUpperCase() === 'ALL'
-      && hasModuleAssignmentCapability(assignment, 'DELETE'),
+      && (
+        Number(assignment.tier_level) === 1
+        || (String(assignment.data_scope || '').trim().toUpperCase() === 'ALL' && hasModuleAssignmentCapability(assignment, 'DELETE'))
+      ),
     );
     const canDeleteAnyLead = isCompanyAdmin(roles) || isSuperAdmin(roles)
       || activeRoleCode === RoleCode.CRM_LEAD || hasAssignedGlobalDelete;
@@ -1586,12 +1601,20 @@ crmRouter.use('/inquiry-requirements', createCrmCrudRouter({ modelName: 'crm_inq
 crmRouter.use('/cost-estimates', createCrmCrudRouter({
   modelName: 'crm_cost_estimate',
   searchFields: ['estimate_number'],
-  beforeUpdate: async (_req, _data, existing) => {
-    if (String(existing.status || '').toUpperCase() === 'QUOTED') throw new ConflictError('Estimate yang sudah menjadi quotation tidak dapat diubah. Buat revisi baru.');
+  beforeUpdate: async (req, data, existing) => {
+    if (!isCrmTier1(req) && String(existing.status || '').toUpperCase() === 'QUOTED') {
+      throw new ConflictError('Estimate yang sudah menjadi quotation tidak dapat diubah. Buat revisi baru.');
+    }
+    return data;
   },
-  beforeDelete: async (_req, existing) => {
+  beforeDelete: async (req, existing) => {
     const version = await prisma.crm_quotation_version.findFirst({ where: { estimate_id: existing.id, company_id: existing.company_id }, select: { id: true } });
-    if (version) throw new ConflictError('Estimasi biaya ini sudah digunakan pada quotation, jadi tidak dapat dihapus. Jika nilainya perlu diubah, buat revisi estimasi baru agar riwayat penawaran tetap tercatat.');
+    if (version && !isCrmTier1(req)) {
+      throw new ConflictError('Estimasi biaya ini sudah digunakan pada quotation, jadi tidak dapat dihapus. Jika nilainya perlu diubah, buat revisi estimasi baru agar riwayat penawaran tetap tercatat.');
+    }
+    if (version) {
+      await prisma.crm_quotation_version.deleteMany({ where: { estimate_id: existing.id, company_id: existing.company_id } });
+    }
     await prisma.crm_cost_estimate_line.deleteMany({ where: { estimate_id: existing.id, company_id: existing.company_id } });
   },
 }));
@@ -1864,11 +1887,31 @@ crmRouter.use('/opportunities', createCrmCrudRouter({
     }
     return validateOpportunityCustomer(req, data, existing);
   },
-  beforeDelete: async (_req, existing) => {
-    if (['WON', 'CLOSED_WON', 'LOST', 'CLOSED_LOST'].includes(String(existing.status || '').toUpperCase())
-      || ['WON', 'CLOSED_WON', 'LOST', 'CLOSED_LOST'].includes(String(existing.pipeline_stage || '').toUpperCase())) {
+  beforeDelete: async (req, existing) => {
+    const isClosed = ['WON', 'CLOSED_WON', 'LOST', 'CLOSED_LOST'].includes(String(existing.status || '').toUpperCase())
+      || ['WON', 'CLOSED_WON', 'LOST', 'CLOSED_LOST'].includes(String(existing.pipeline_stage || '').toUpperCase());
+    if (isClosed && !isCrmTier1(req)) {
       throw new ConflictError('Opportunity yang sudah ditutup tidak dapat dihapus.');
     }
+    const linkedContract = await prisma.sales_contract.findFirst({ where: { opportunity_id: existing.id, company_id: existing.company_id }, select: { id: true } });
+    if (linkedContract) {
+      throw new ConflictError('Opportunity tidak dapat dihapus karena sudah terhubung ke Contract.');
+    }
+    const oppQuotations = await prisma.sales_quotation.findMany({ where: { opportunity_id: existing.id, company_id: existing.company_id }, select: { id: true } });
+    const oppQuotationIds = oppQuotations.map((q) => q.id);
+    if (oppQuotationIds.length) {
+      const linkedOrder = await prisma.sales_order.findFirst({ where: { quotation_id: { in: oppQuotationIds }, company_id: existing.company_id }, select: { id: true } });
+      if (linkedOrder) {
+        throw new ConflictError('Opportunity tidak dapat dihapus karena quotation-nya sudah terhubung ke Sales Order.');
+      }
+    }
+    await prisma.crm_activity.deleteMany({ where: { opportunity_id: existing.id, company_id: existing.company_id } });
+    await prisma.crm_opportunity_product.deleteMany({ where: { opportunity_id: existing.id, company_id: existing.company_id } });
+    await prisma.crm_opportunity_stage_history.deleteMany({ where: { opportunity_id: existing.id, company_id: existing.company_id } });
+    await prisma.crm_executive_approval.deleteMany({ where: { opportunity_id: existing.id, company_id: existing.company_id } });
+    await prisma.crm_customer_inquiry.updateMany({ where: { opportunity_id: existing.id, company_id: existing.company_id }, data: { opportunity_id: null } });
+    await prisma.crm_cost_estimate.updateMany({ where: { opportunity_id: existing.id, company_id: existing.company_id }, data: { opportunity_id: null } });
+    await prisma.sales_quotation.updateMany({ where: { opportunity_id: existing.id, company_id: existing.company_id }, data: { opportunity_id: null } });
   },
 }));
 crmRouter.use('/opportunity-products', createCrmCrudRouter({ modelName: 'crm_opportunity_product' }));

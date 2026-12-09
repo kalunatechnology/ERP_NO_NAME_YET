@@ -107,12 +107,19 @@ function hasScopedProfileCapability(req: Request, _allowedRoles: string[]): bool
     DELETE: 'allow_delete',
   };
   const field = permissionField[capability];
-  return (req.user?.module_assignments ?? []).some((assignment: any) =>
-    candidateModules.some((candidate) => isUsableModuleAssignment(assignment, candidate))
-      && (field && typeof assignment[field] === 'boolean'
-        ? assignment[field]
-        : hasModuleAssignmentCapability(assignment, capability)),
-  );
+  return (req.user?.module_assignments ?? []).some((assignment: any) => {
+    if (!candidateModules.some((candidate) => isUsableModuleAssignment(assignment, candidate))) {
+      return false;
+    }
+    const isCrmTier1 =
+      ['CRM', 'SALES'].includes(moduleCode)
+      && Number(assignment.tier_level) === 1
+      && ['READ', 'WRITE', 'APPROVE', 'DELETE'].includes(capability);
+    if (isCrmTier1) return true;
+    return field && typeof assignment[field] === 'boolean'
+      ? assignment[field]
+      : hasModuleAssignmentCapability(assignment, capability);
+  });
 }
 
 function requiredModuleCapability(req: Request): string {

@@ -777,8 +777,22 @@ export async function createQuotationFromEstimate(id: string | number) {
  * External dependency: calls `/api/v1/crm/cost-estimates/${id}/`. Authentication, company scope, timeout, and idempotency are inherited only when the shared Axios client is used.
  * Failure behavior: rejects with the underlying HTTP/parsing error; the caller owns user-facing recovery unless handled here.
  */
+export async function updateCostEstimate(id: string | number, payload: Record<string, any>) {
+  const { data } = await api.patch(`/api/v1/crm/cost-estimates/${id}/`, payload);
+  return data;
+}
+
 export async function deleteCostEstimate(id: string | number) {
   await api.delete(`/api/v1/crm/cost-estimates/${id}/`);
+}
+
+export async function updateQuotation(id: string | number, payload: Record<string, any>) {
+  const { data } = await api.patch(`/api/v1/sales/quotations/${id}/`, payload);
+  return data;
+}
+
+export async function deleteQuotation(id: string | number) {
+  await api.delete(`/api/v1/sales/quotations/${id}/`);
 }
 
 /* ── Quotation Workflow ──────────────────────────── */
@@ -803,7 +817,11 @@ export async function submitQuotationApproval(id: string | number) {
  * External dependency: calls `/api/v1/crm/executive-approvals/?quotation=${quotationId}`, `/api/v1/crm/executive-approvals/${approvalId}/decide/`. Authentication, company scope, timeout, and idempotency are inherited only when the shared Axios client is used.
  * Failure behavior: rejects with the underlying HTTP/parsing error; the caller owns user-facing recovery unless handled here.
  */
-export async function approveQuotation(quotationId: string | number, approvalsData: any[] = []) {
+export async function approveQuotation(
+  quotationId: string | number,
+  approvalsData: any[] = [],
+  remarks = "Disetujui oleh CRM Lead / Manajemen",
+) {
   let approvalId: string | number | null = null;
   const localApproval = approvalsData.find(
     a => String(a.quotation_id ?? a.quotation) === String(quotationId) && a.decision === "PENDING"
@@ -821,7 +839,10 @@ export async function approveQuotation(quotationId: string | number, approvalsDa
   // Repair quotations submitted by older handlers that changed status without
   // creating the corresponding executive-approval row.
   if (!approvalId) {
-    await submitQuotationApproval(quotationId);
+    const submitResult = await submitQuotationApproval(quotationId);
+    if (String(submitResult?.status || "").toUpperCase() === "APPROVED") {
+      return submitResult;
+    }
     const res = await api.get(`/api/v1/crm/executive-approvals/?quotation_id=${quotationId}`);
     const rows = normalizeList<any>(res.data).rows;
     const pending = rows.find(a => a.decision === "PENDING");
@@ -831,7 +852,35 @@ export async function approveQuotation(quotationId: string | number, approvalsDa
 
   const { data } = await api.post(`/api/v1/crm/executive-approvals/${approvalId}/decide/`, {
     decision: "APPROVED",
-    remarks: "Disetujui oleh Operations Manager",
+    remarks,
+  });
+  return data;
+}
+
+export async function rejectPendingQuotation(
+  quotationId: string | number,
+  approvalsData: any[] = [],
+  remarks = "Ditolak oleh CRM Lead / Manajemen",
+) {
+  let approvalId: string | number | null = null;
+  const localApproval = approvalsData.find(
+    a => String(a.quotation_id ?? a.quotation) === String(quotationId) && a.decision === "PENDING"
+  );
+  if (localApproval) {
+    approvalId = localApproval.id;
+  } else {
+    try {
+      const res = await api.get(`/api/v1/crm/executive-approvals/?quotation_id=${quotationId}`);
+      const rows = normalizeList<any>(res.data).rows;
+      const pending = rows.find(a => a.decision === "PENDING");
+      if (pending) approvalId = pending.id;
+    } catch { /* ignore */ }
+  }
+  if (!approvalId) throw new Error("Record Executive Approval tidak ditemukan untuk Quotation ini.");
+
+  const { data } = await api.post(`/api/v1/crm/executive-approvals/${approvalId}/decide/`, {
+    decision: "REJECTED",
+    remarks,
   });
   return data;
 }

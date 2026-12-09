@@ -449,10 +449,11 @@ export async function loadUserAccessContext(
       : []);
     const profileHas = (action: string) => profileCapabilities.has(action) || profileCapabilities.has(`${code}:${action}`);
     const hasProfile = Boolean(ma.profile_id && ma.role_profile?.is_active);
+    const isCrmTier1 = ['CRM', 'SALES'].includes(code) && tier === 1;
     const allowRead = applyOverride(code, 'READ', hasProfile ? profileHas('READ') : (tp ? Boolean(tp.allow_read) : true));
     const allowWrite = applyOverride(code, 'WRITE', hasProfile ? profileHas('WRITE') : (tp ? Boolean(tp.allow_write) : (tier === 0 ? code !== 'FINANCE' : tier >= 1)));
-    const allowApprove = applyOverride(code, 'APPROVE', hasProfile ? profileHas('APPROVE') : (tp ? Boolean(tp.allow_approve) : tier <= 2));
-    const allowDelete = applyOverride(code, 'DELETE', hasProfile ? profileHas('DELETE') : (tp ? Boolean(tp.allow_delete) : tier === 1));
+    const allowApprove = applyOverride(code, 'APPROVE', hasProfile ? profileHas('APPROVE') : (isCrmTier1 ? true : (tp ? Boolean(tp.allow_approve) : tier <= 2)));
+    const allowDelete = applyOverride(code, 'DELETE', hasProfile ? (profileHas('DELETE') || isCrmTier1) : (isCrmTier1 ? true : (tp ? Boolean(tp.allow_delete) : tier === 1)));
     const allowManageUsers = applyOverride(code, 'MANAGE_USERS', hasProfile ? profileHas('MANAGE_USERS') : (tp ? Boolean(tp.allow_manage_users) : tier <= 1));
     return {
       id: String(ma.id),

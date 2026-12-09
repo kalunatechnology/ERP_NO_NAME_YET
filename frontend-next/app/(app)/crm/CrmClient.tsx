@@ -32,7 +32,7 @@ import {
   createCustomerInquiry, updateCustomerInquiry, updateCRMInquiryLeadStatus, deleteCustomerInquiry,
   linkInquiryCustomer,
   createCostEstimate, calculateCostEstimate, createQuotationFromEstimate, deleteCostEstimate,
-  submitQuotationApproval, approveQuotation, sendQuotation, acceptQuotation, rejectQuotation, convertQuotationToOrder,
+  submitQuotationApproval, approveQuotation, rejectPendingQuotation, updateQuotation, deleteQuotation, sendQuotation, acceptQuotation, rejectQuotation, convertQuotationToOrder,
   createSupportTicket, checkTicketWarrantyStatus, deleteSupportTicket,
   updateCustomerCreditLimit, calculateCreditSnapshot,
   loadCRMInbox, createInquiryFromConversation, replyToCRMConversation, assignConversationToMe, setConversationDecision,
@@ -1671,7 +1671,7 @@ function TabDeals({
  * @returns The rendered React node, callback result, or Promise declared by the implementation.
  * Integration/side effects: updates only the React/browser state and callbacks explicitly referenced below.
  */
-function TabEstimate({ data, approvals, onRefresh, onNavigate, readOnly = false, canApproveQuotation = false, currentUserId, canEditAll = false }: { data: CRMData; approvals: any[]; onRefresh: () => void; onNavigate: (tab: string) => void; readOnly?: boolean; canApproveQuotation?: boolean; currentUserId?: string; canEditAll?: boolean }) {
+function TabEstimate({ data, approvals, onRefresh, onNavigate, readOnly = false, canApproveQuotation = false, canBypassDirectorApproval = false, canDeleteQuotation = false, currentUserId, canEditAll = false }: { data: CRMData; approvals: any[]; onRefresh: () => void; onNavigate: (tab: string) => void; readOnly?: boolean; canApproveQuotation?: boolean; canBypassDirectorApproval?: boolean; canDeleteQuotation?: boolean; currentUserId?: string; canEditAll?: boolean }) {
   const [isEstModal, setIsEstModal] = useState(false);
   const [calculatingEstimateId, setCalculatingEstimateId] = useState<string | null>(null);
   const [estForm, setEstForm] = useState({ opportunity: "", direct_cost: "100000000", overhead_cost: "30000000", contingency_amount: "0", markup_percent: "30", tax_percent: "0", description: "" });
@@ -1682,6 +1682,55 @@ function TabEstimate({ data, approvals, onRefresh, onNavigate, readOnly = false,
   const [creditHoldResult, setCreditHoldResult] = useState<{ result: any; customerName: string; quotation: any } | null>(null);
   const [loadingRecipient, setLoadingRecipient] = useState(false);
   const [sendingQuotation, setSendingQuotation] = useState(false);
+  const [editingQuotation, setEditingQuotation] = useState<any | null>(null);
+  const [editQuoteForm, setEditQuoteForm] = useState({ subtotal: "0", tax_amount: "0", valid_until: "" });
+  const [savingQuotation, setSavingQuotation] = useState(false);
+
+  const openEditQuotation = (q: any) => {
+    setEditingQuotation(q);
+    setEditQuoteForm({
+      subtotal: String(Math.round(Number(q.subtotal ?? q.total_amount ?? 0))),
+      tax_amount: String(Math.round(Number(q.tax_amount ?? 0))),
+      valid_until: q.valid_until ? String(q.valid_until).slice(0, 10) : "",
+    });
+  };
+
+  const handleSaveQuotation = async () => {
+    if (!editingQuotation) return;
+    const subtotal = Number(editQuoteForm.subtotal || 0);
+    const taxAmount = Number(editQuoteForm.tax_amount || 0);
+    if (!Number.isFinite(subtotal) || subtotal < 0 || !Number.isFinite(taxAmount) || taxAmount < 0) {
+      toast.error("Subtotal dan pajak tidak boleh bernilai negatif.");
+      return;
+    }
+    setSavingQuotation(true);
+    try {
+      await updateQuotation(editingQuotation.id, {
+        subtotal,
+        tax_amount: taxAmount,
+        total_amount: subtotal + taxAmount,
+        valid_until: editQuoteForm.valid_until ? new Date(editQuoteForm.valid_until).toISOString() : null,
+      });
+      toast.success("Quotation berhasil diperbarui.");
+      setEditingQuotation(null);
+      onRefresh();
+    } catch (error: any) {
+      toast.error(error?.response?.data?.detail || error?.response?.data?.error?.message || "Quotation gagal diperbarui.");
+    } finally {
+      setSavingQuotation(false);
+    }
+  };
+
+  const handleDeleteQuotation = async (q: any) => {
+    if (!confirm(`Hapus quotation ${q.quotation_code || q.quotation_number || q.id}?`)) return;
+    try {
+      await deleteQuotation(q.id);
+      toast.success("Quotation berhasil dihapus.");
+      onRefresh();
+    } catch (error: any) {
+      toast.error(error?.response?.data?.detail || error?.response?.data?.error?.message || "Quotation gagal dihapus.");
+    }
+  };
 
   const quotationRows = (data.quotations || []).map((quote: any) => {
     const opportunityId = quote.opportunity_id ?? quote.opportunity;
@@ -1853,18 +1902,52 @@ function TabEstimate({ data, approvals, onRefresh, onNavigate, readOnly = false,
     const quotationOpportunity = (data.opportunities || []).find((opportunity: any) => String(opportunity.id) === String(q.opportunity_id));
     const quotationPartyId = quotationOpportunity ? opportunityPartyId(quotationOpportunity) : null;
     const quotationCustomerIsValid = Boolean(quotationPartyId && (data.parties || []).some((party: any) => String(party.id) === String(quotationPartyId) && party.party_type === "CUSTOMER" && party.status === "ACTIVE"));
-    if (s === "DRAFT") return <ActionBtn onClick={async () => { await submitQuotationApproval(q.id); toast.success("Submitted!"); onRefresh(); }} label="Minta Approval" small />;
+    if (s === "DRAFT") {
+      return (
+        <ActionBtn
+          onClick={async () => {
+            try {
+              const res = await submitQuotationApproval(q.id);
+              toast.success(
+                String(res?.status || "").toUpperCase() === "APPROVED"
+                  ? "Quotation langsung disetujui tanpa perlu ACC Direktur."
+                  : "Quotation diajukan untuk persetujuan CRM Lead (Tier 1) / Direktur.",
+              );
+              onRefresh();
+            } catch (error: any) {
+              toast.error(error?.response?.data?.detail || error?.response?.data?.error?.message || "Gagal memproses persetujuan quotation.");
+            }
+          }}
+          label={canBypassDirectorApproval ? "Setujui Langsung" : "Minta Approval"}
+          small
+          title={canBypassDirectorApproval ? "Tier 1 CRM (CRM Lead) dapat langsung menyetujui quotation tanpa ACC Direktur." : "Ajukan quotation ke CRM Lead (Tier 1) atau Direktur."}
+        />
+      );
+    }
     if (s === "PENDING_APPROVAL") return canApproveQuotation
-      ? <ActionBtn onClick={async () => {
-          try {
-            await approveQuotation(q.id, approvals);
-            toast.success("Quotation disetujui.");
-            onRefresh();
-          } catch (error: any) {
-            toast.error(error?.response?.data?.detail || error?.message || "Gagal menyetujui quotation.");
-          }
-        }} label="Setuju" small />
-      : <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-semibold text-amber-800" title="Persetujuan quotation hanya dapat dilakukan oleh Direktur.">Menunggu Direktur</span>;
+      ? (
+        <div className="inline-flex items-center gap-1">
+          <ActionBtn onClick={async () => {
+            try {
+              await approveQuotation(q.id, approvals);
+              toast.success("Quotation disetujui.");
+              onRefresh();
+            } catch (error: any) {
+              toast.error(error?.response?.data?.detail || error?.message || "Gagal menyetujui quotation.");
+            }
+          }} label="Setuju" small />
+          <ActionBtn onClick={async () => {
+            try {
+              await rejectPendingQuotation(q.id, approvals);
+              toast.success("Quotation ditolak.");
+              onRefresh();
+            } catch (error: any) {
+              toast.error(error?.response?.data?.detail || error?.message || "Gagal menolak quotation.");
+            }
+          }} label="Tolak" variant="ghost" small />
+        </div>
+      )
+      : <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-semibold text-amber-800" title="Persetujuan quotation dilakukan oleh CRM Lead (Tier 1) atau Direktur.">Menunggu CRM Lead / Direktur</span>;
     if (s === "APPROVED") return <ActionBtn onClick={() => openSendDialog(q)} label="Kirim" small />;
     if (s === "SENT") {
       const canAccept = Boolean(quotationOpportunity && quotationCustomerIsValid);
@@ -2006,8 +2089,8 @@ function TabEstimate({ data, approvals, onRefresh, onNavigate, readOnly = false,
                         )}
                         <button
                           onClick={async () => {
-                            if (isEstimateLocked) return;
-                            if (!confirm("Hapus estimasi biaya ini?")) return;
+                            if (isEstimateLocked && !canEditAll) return;
+                            if (!confirm(isEstimateLocked ? "Estimasi ini sudah menjadi quotation. Yakin tetap menghapus estimasi biaya ini?" : "Hapus estimasi biaya ini?")) return;
                             try {
                               await deleteCostEstimate(e.id);
                               toast.success("Estimasi biaya berhasil dihapus.");
@@ -2016,9 +2099,9 @@ function TabEstimate({ data, approvals, onRefresh, onNavigate, readOnly = false,
                               toast.error(error?.response?.data?.detail || error?.response?.data?.message || "Estimasi biaya belum terhapus. Muat ulang data dan coba lagi.");
                             }
                           }}
-                          disabled={isEstimateLocked}
+                          disabled={isEstimateLocked && !canEditAll}
                           className="p-1.5 rounded-lg text-text-secondary hover:text-red-600 hover:bg-red-50 transition-colors disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-text-secondary"
-                          title={isEstimateLocked ? "Estimasi ini sudah digunakan pada quotation dan tidak dapat dihapus." : "Hapus estimasi biaya"}
+                          title={isEstimateLocked && !canEditAll ? "Estimasi ini sudah digunakan pada quotation dan tidak dapat dihapus." : "Hapus estimasi biaya"}
                         >
                           <Trash2 size={13} />
                         </button>
@@ -2153,7 +2236,37 @@ function TabEstimate({ data, approvals, onRefresh, onNavigate, readOnly = false,
                           <td className="px-4 py-3">{isConverted
                             ? <span className="inline-flex whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800" title="Quotation sudah menjadi Sales Order.">Sudah menjadi Order</span>
                             : <StatusBadge status={q.status || "DRAFT"} />}</td>
-                          <td className="px-4 py-3 text-right">{canManageQuotation ? getQuotActions(q) : isConverted ? <span className="whitespace-nowrap text-xs font-medium text-emerald-700">{orderLabel}</span> : readOnly ? null : <span className="text-2xs text-text-secondary">Dibuat pengguna lain</span>}</td>
+                          <td className="px-4 py-3 text-right">
+                            {canManageQuotation ? (
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                {getQuotActions(q)}
+                                {!isConverted && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditQuotation(q)}
+                                    title="Edit quotation"
+                                    className="rounded-lg p-1.5 text-text-secondary transition-colors hover:bg-blue-50 hover:text-brand-green"
+                                  >
+                                    <Pencil size={13} />
+                                  </button>
+                                )}
+                                {!isConverted && (canDeleteQuotation || canEditAll) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteQuotation(q)}
+                                    title="Hapus quotation"
+                                    className="rounded-lg p-1.5 text-text-secondary transition-colors hover:bg-red-50 hover:text-red-600"
+                                  >
+                                    <Trash2 size={13} />
+                                  </button>
+                                )}
+                              </div>
+                            ) : isConverted ? (
+                              <span className="whitespace-nowrap text-xs font-medium text-emerald-700">{orderLabel}</span>
+                            ) : readOnly ? null : (
+                              <span className="text-2xs text-text-secondary">Dibuat pengguna lain</span>
+                            )}
+                          </td>
                         </tr>
                       );
                     })}
@@ -2165,6 +2278,46 @@ function TabEstimate({ data, approvals, onRefresh, onNavigate, readOnly = false,
           </>
         )}
       </div>
+
+      {/* Modal: Edit Quotation */}
+      <Modal isOpen={Boolean(editingQuotation)} onClose={() => { if (!savingQuotation) setEditingQuotation(null); }} title={`Edit Quotation — ${editingQuotation?.quotation_code || editingQuotation?.quotation_number || "Quotation"}`} size="sm">
+        <div className="flex flex-col gap-3 p-4">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-text-secondary">Subtotal Sebelum Pajak (Rp)</label>
+            <IDRInput
+              aria-label="Subtotal quotation dalam rupiah"
+              value={editQuoteForm.subtotal}
+              onChange={(digits) => setEditQuoteForm((current) => ({ ...current, subtotal: digits }))}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-text-secondary">Pajak (Rp)</label>
+            <IDRInput
+              aria-label="Pajak quotation dalam rupiah"
+              value={editQuoteForm.tax_amount}
+              onChange={(digits) => setEditQuoteForm((current) => ({ ...current, tax_amount: digits }))}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-text-secondary">Berlaku Sampai (Valid Until)</label>
+            <input
+              type="date"
+              className="input w-full"
+              value={editQuoteForm.valid_until}
+              onChange={(e) => setEditQuoteForm((current) => ({ ...current, valid_until: e.target.value }))}
+            />
+          </div>
+          <div className="rounded-lg bg-slate-50 p-3 text-xs text-text-secondary">
+            Total Quotation: <b className="text-text-primary">{formatMoney(Number(editQuoteForm.subtotal || 0) + Number(editQuoteForm.tax_amount || 0))}</b>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setEditingQuotation(null)} disabled={savingQuotation} className="btn-ghost">Batal</button>
+            <button type="button" onClick={() => void handleSaveQuotation()} disabled={savingQuotation} className="btn-primary">
+              {savingQuotation ? "Menyimpan…" : "Simpan Perubahan"}
+            </button>
+          </div>
+        </div>
+      </Modal>
 
       {/* Modal: Buat Estimasi HPP */}
       <Modal isOpen={isEstModal} onClose={() => setIsEstModal(false)} title="Buat Estimasi HPP" size="md">
@@ -4049,15 +4202,35 @@ function TabCustomerInbox({ userId, readOnly, canEditAll = false, canMatchIdenti
 export default function CrmClient() {
   const { user, userRole, roleLevel, departmentId, departmentName, departmentCode, canApproveDivisionScope, isLoading: authLoading } = useAuth();
   const activeRoleCode = String(user?.active_role_code ?? "").toUpperCase().replace(/^ROLE-/, "");
-  const canApproveCrmQuotation = userRole === "super_admin" || activeRoleCode === "DIRECTOR" || roleLevel === "GM";
-  const canDelegateCrm = roleLevel === "GM" || roleLevel === "SPV" || canApproveDivisionScope || userRole === "super_admin" || ["COMPANY_ADMIN", "DIRECTOR", "CRM_LEAD"].includes(activeRoleCode);
+  const crmTierLevels = (user?.module_assignments ?? [])
+    .filter((assignment: any) =>
+      ["CRM", "SALES"].includes(String(assignment?.module_code || "").toUpperCase())
+      && String(assignment?.status || "").toUpperCase() === "ACTIVE"
+      && assignment?.tier_level !== null
+      && assignment?.tier_level !== undefined
+      && String(assignment?.tier_level).trim() !== "",
+    )
+    .map((assignment: any) => Number(assignment.tier_level))
+    .filter((tier: number) => Number.isInteger(tier));
+  const crmTierLevel = crmTierLevels.length ? Math.min(...crmTierLevels) : null;
+  const isCrmTier1 =
+    userRole === "super_admin"
+    || activeRoleCode === "COMPANY_ADMIN"
+    || activeRoleCode === "DIRECTOR"
+    || activeRoleCode === "CRM_LEAD"
+    || roleLevel === "GM"
+    || crmTierLevel === 1;
+  const canApproveCrmQuotation = isCrmTier1;
+  const canBypassQuotationDirectorApproval = isCrmTier1;
+  const canDelegateCrm = roleLevel === "GM" || roleLevel === "SPV" || canApproveDivisionScope || userRole === "super_admin" || ["COMPANY_ADMIN", "DIRECTOR", "CRM_LEAD"].includes(activeRoleCode) || crmTierLevel === 1;
   const canOperateCrm = canPerform("crm:operate", userRole, {
     enabledModules: user?.enabled_modules,
     moduleAccess: user?.module_access,
   });
   const canHandleCrmLeads = canOperateCrm;
-  const canEditAllCrmData = canOperateCrm && activeRoleCode !== "SALES";
-  const canDeleteCrmLead = userRole === "super_admin" || ["COMPANY_ADMIN", "CRM_LEAD", "SALES"].includes(activeRoleCode);
+  const canEditAllCrmData = canOperateCrm && (isCrmTier1 || activeRoleCode !== "SALES");
+  const canDeleteCrmData = userRole === "super_admin" || ["COMPANY_ADMIN", "CRM_LEAD"].includes(activeRoleCode) || crmTierLevel === 1;
+  const canDeleteCrmLead = canDeleteCrmData || activeRoleCode === "SALES";
   const router = useRouter();
 
   const [activeTab, setActiveTab] = useState("pipeline");
@@ -4716,6 +4889,8 @@ export default function CrmClient() {
                   }}
                   readOnly={!canOperateCrm}
                   canApproveQuotation={canApproveCrmQuotation}
+                  canBypassDirectorApproval={canBypassQuotationDirectorApproval}
+                  canDeleteQuotation={canDeleteCrmData}
                   currentUserId={user?.id == null ? undefined : String(user.id)}
                   canEditAll={canEditAllCrmData}
                 />

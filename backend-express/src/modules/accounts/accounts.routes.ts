@@ -1609,7 +1609,7 @@ const DEFAULT_TIER_CONFIGS = [
     allow_read: true,
     allow_write: true,
     allow_approve: true,
-    allow_delete: false,
+    allow_delete: true,
     allow_manage_users: true,
     allow_export: true,
   },

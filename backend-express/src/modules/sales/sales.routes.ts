@@ -12,7 +12,7 @@ import { createCrudRouter } from '../../utils/crud-factory';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../utils/errors';
 import { queueWebhookEvent } from '../crm/crm-outbound-webhook.service';
 import { moveOpportunityStage } from '../crm/crm-pipeline.service';
-import { RoleCode } from '../../types/roles';
+import { isCompanyAdmin, isSuperAdmin, RoleCode } from '../../types/roles';
 import { isUsableModuleAssignment } from '../../utils/module-assignments';
 
 export const salesRouter = Router();
@@ -22,7 +22,18 @@ function activeCompanyId(req: Request): string {
   return req.companyId;
 }
 
-const isActiveSales = (req: Request) => String(req.user?.active_role_code ?? '').trim().toUpperCase().replace(/^ROLE-/, '') === RoleCode.SALES
+const activeSalesRole = (req: Request) => String(req.user?.active_role_code ?? '').trim().toUpperCase().replace(/^ROLE-/, '');
+const isCrmTier1 = (req: Request) =>
+  isSuperAdmin(req.user?.roles ?? [])
+  || isCompanyAdmin(req.user?.roles ?? [])
+  || activeSalesRole(req) === RoleCode.CRM_LEAD
+  || activeSalesRole(req) === RoleCode.DIRECTOR
+  || (req.user?.module_assignments ?? []).some((assignment: any) =>
+    ['SALES', 'CRM'].includes(String(assignment.module_code || '').trim().toUpperCase())
+    && isUsableModuleAssignment(assignment)
+    && Number(assignment.tier_level) === 1,
+  );
+const isActiveSales = (req: Request) => activeSalesRole(req) === RoleCode.SALES
   || (req.user?.module_assignments ?? []).some((assignment: any) =>
     ['SALES', 'CRM'].includes(String(assignment.module_code || '').trim().toUpperCase())
     && isUsableModuleAssignment(assignment)
@@ -96,6 +107,8 @@ salesRouter.post('/quotations/:id/submit-approval', async (req: Request, res: Re
   try {
     await assertSalesOwnsModelRecord(req, 'sales_quotation', String(req.params.id));
     const companyId = activeCompanyId(req);
+    const bypassDirectorApproval = isCrmTier1(req);
+    const now = new Date();
     const updated = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM sales_quotation WHERE id = ${req.params.id} AND company_id = ${companyId} FOR UPDATE`;
       const quotation = await tx.sales_quotation.findFirst({ where: { id: req.params.id, company_id: companyId } });
@@ -108,6 +121,47 @@ salesRouter.post('/quotations/:id/submit-approval', async (req: Request, res: Re
       const existingApproval = await tx.crm_executive_approval.findFirst({
         where: { quotation_id: quotation.id, company_id: companyId, decision: 'PENDING' },
       });
+
+      if (bypassDirectorApproval) {
+        const approvalRemarks = activeSalesRole(req) === RoleCode.DIRECTOR
+          ? 'Disetujui langsung oleh Direktur'
+          : 'Disetujui langsung oleh CRM Lead (Tier 1)';
+        if (existingApproval) {
+          await tx.crm_executive_approval.update({
+            where: { id: existingApproval.id },
+            data: {
+              decision: 'APPROVED',
+              approver_user_id: req.user?.id ?? null,
+              remarks: approvalRemarks,
+              decided_at: now,
+            },
+          });
+        } else {
+          await tx.crm_executive_approval.create({
+            data: {
+              tenant_id: quotation.tenant_id,
+              company_id: companyId,
+              quotation_id: quotation.id,
+              opportunity_id: quotation.opportunity_id,
+              requested_by: req.user?.id ?? null,
+              approver_user_id: req.user?.id ?? null,
+              approval_type: 'SALES_QUOTATION',
+              requested_amount: quotation.total_amount,
+              decision: 'APPROVED',
+              remarks: approvalRemarks,
+              requested_at: now,
+              decided_at: now,
+            },
+          });
+        }
+
+        const approvedQuotation = await tx.sales_quotation.update({
+          where: { id: quotation.id },
+          data: { status: 'APPROVED' },
+        });
+        return { ...approvedQuotation, auto_approved: true };
+      }
+
       if (!existingApproval) {
         await tx.crm_executive_approval.create({
           data: {
@@ -120,7 +174,7 @@ salesRouter.post('/quotations/:id/submit-approval', async (req: Request, res: Re
             requested_amount: quotation.total_amount,
             decision: 'PENDING',
             remarks: '',
-            requested_at: new Date(),
+            requested_at: now,
           },
         });
       }
@@ -426,7 +480,65 @@ salesRouter.post('/deliveries/:id/dispatch', async (req: Request, res: Response,
 // CRUD VIEWSETS
 // =============================================================================
 
-salesRouter.use('/quotations', createSalesCrudRouter({ modelName: 'sales_quotation', searchFields: ['status'] }));
+salesRouter.use('/quotations', createSalesCrudRouter({
+  modelName: 'sales_quotation',
+  searchFields: ['status'],
+  beforeUpdate: async (req, data, existing) => {
+    const subtotal = data.subtotal !== undefined ? Number(data.subtotal) : undefined;
+    const taxAmount = data.tax_amount !== undefined ? Number(data.tax_amount) : undefined;
+    const totalAmount = data.total_amount !== undefined ? Number(data.total_amount) : undefined;
+    if ((subtotal !== undefined && (!Number.isFinite(subtotal) || subtotal < 0))
+      || (taxAmount !== undefined && (!Number.isFinite(taxAmount) || taxAmount < 0))
+      || (totalAmount !== undefined && (!Number.isFinite(totalAmount) || totalAmount < 0))) {
+      throw new ValidationError('Nilai subtotal, pajak, dan total quotation tidak boleh negatif.');
+    }
+    if (data.status !== undefined && !isCrmTier1(req) && String(data.status).toUpperCase() !== String(existing.status || '').toUpperCase()) {
+      throw new ForbiddenError('Hanya CRM Lead (Tier 1) atau Direktur yang dapat mengubah status quotation secara langsung.');
+    }
+    return data;
+  },
+  beforeDelete: async (req, existing) => {
+    const companyId = activeCompanyId(req);
+    const linkedOrder = await prisma.sales_order.findFirst({
+      where: { quotation_id: existing.id, company_id: companyId },
+      select: { id: true },
+    });
+    if (linkedOrder) {
+      throw new ConflictError('Quotation tidak dapat dihapus karena sudah dikonversi menjadi Sales Order.');
+    }
+    const lines = await prisma.sales_quotation_line.findMany({
+      where: { quotation_id: existing.id, company_id: companyId },
+      select: { id: true },
+    });
+    const lineIds = lines.map((line) => line.id);
+    if (lineIds.length) {
+      await prisma.sales_quotation_cost.deleteMany({
+        where: { quotation_line_id: { in: lineIds }, company_id: companyId },
+      });
+    }
+    await prisma.sales_quotation_line.deleteMany({ where: { quotation_id: existing.id, company_id: companyId } });
+    await prisma.crm_quotation_delivery.deleteMany({ where: { quotation_id: existing.id, company_id: companyId } });
+    await prisma.crm_executive_approval.deleteMany({ where: { quotation_id: existing.id, company_id: companyId } });
+    const versions = await prisma.crm_quotation_version.findMany({
+      where: { quotation_id: existing.id, company_id: companyId },
+      select: { id: true, estimate_id: true },
+    });
+    const estimateIds = [...new Set(versions.map((v) => v.estimate_id).filter((id): id is string => Boolean(id)))];
+    await prisma.crm_quotation_version.deleteMany({ where: { quotation_id: existing.id, company_id: companyId } });
+    for (const estimateId of estimateIds) {
+      const remaining = await prisma.crm_quotation_version.findFirst({
+        where: { estimate_id: estimateId, company_id: companyId },
+        select: { id: true },
+      });
+      if (!remaining) {
+        await prisma.crm_cost_estimate.updateMany({
+          where: { id: estimateId, company_id: companyId, status: 'QUOTED' },
+          data: { status: 'CALCULATED' },
+        });
+      }
+    }
+  },
+}));
 salesRouter.use('/quotation-lines', createSalesCrudRouter({ modelName: 'sales_quotation_line', searchFields: ['description'] }));
 salesRouter.use('/quotation-costs', createSalesCrudRouter({ modelName: 'sales_quotation_cost', searchFields: ['cost_element'] }));
 const validateContractPayload = async (req: Request, data: Record<string, any>, existing?: Record<string, any>) => {
