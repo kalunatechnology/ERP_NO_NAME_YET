@@ -91,6 +91,7 @@ const SAFE_FAILED_MIGRATIONS = new Set([
   TEXT_ID_CONVERGENCE,
   READ_VIEW_REFRESH,
   TEXT_ID_REPAIR,
+  '20261210150000_hr_leave_policy',
 ]);
 
 function requireMigrationSupabaseUrl(value) {

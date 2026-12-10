@@ -1,4 +1,4 @@
-﻿-- Kebijakan cuti HR: kuota tahunan, batas hari berturut-turut, jenis cuti, dan detail cuti per pengajuan.
+-- Kebijakan cuti HR: kuota tahunan, batas hari berturut-turut, jenis cuti, dan detail cuti per pengajuan.
 -- Idempotent: runtime (ensureLeaveTables) memakai DDL yang sama.
 CREATE TABLE IF NOT EXISTS "hr_leave_setting" (
   "company_id" TEXT PRIMARY KEY,
