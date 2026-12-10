@@ -17,6 +17,9 @@ import { sendSuccess, sendError } from '../../utils/response';
 import prisma from '../../config/database';
 import { MeetingRequestService } from './meeting-request.service';
 import { isUsableModuleAssignment } from '../../utils/module-assignments';
+import { HrService } from '../hr/hr.service';
+import { getMyLeaveSummary } from '../hr/hr-leave.service';
+import { isExecutiveUser, requireExecutive, requireHrTierOrExecutive } from '../hr/hr-approval.util';
 
 export const requestRouter = Router();
 
@@ -586,7 +589,34 @@ requestRouter.post('/:id/approve-exec', requireActiveRole(RoleCode.PROJECT_MANAG
   } catch (err) { next(err); }
 });
 
-requestRouter.post('/:id/hr-decision', requireModuleTier('HR', 1), async (req: Request, res: Response, next: NextFunction) => {
+// Kebijakan & sisa kuota cuti milik user yang sedang login (dipakai form pengajuan cuti).
+requestRouter.get('/leave-policy/my', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    sendSuccess(res, await getMyLeaveSummary(activeCompanyId(req), activeUserId(req)));
+  } catch (err) { next(err); }
+});
+
+// Antrean lembur milik HR Tier 1: hanya Direktur/Executive yang dapat memutuskan.
+requestRouter.get('/hr-lead/overtimes', requireExecutive, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    sendSuccess(res, await HrService.listHrLeadOvertimesForExecutive(activeCompanyId(req)));
+  } catch (err) { next(err); }
+});
+
+requestRouter.post('/hr-lead/overtimes/:overtimeId/decision', requireExecutive, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const decision = String(req.body?.decision ?? '').toUpperCase();
+    if (!['APPROVE', 'REJECT'].includes(decision)) return sendError(res, 'decision wajib diisi (APPROVE atau REJECT).', 400);
+    const reason = String(req.body?.reason ?? '').trim();
+    if (decision === 'REJECT' && !reason) return sendError(res, 'Alasan penolakan lembur wajib diisi.', 400);
+    const result = decision === 'APPROVE'
+      ? await HrService.approveOvertime(activeCompanyId(req), req.params.overtimeId, activeUserId(req), true)
+      : await HrService.rejectOvertime(activeCompanyId(req), req.params.overtimeId, activeUserId(req), reason, true);
+    sendSuccess(res, result);
+  } catch (err) { next(err); }
+});
+
+requestRouter.post('/:id/hr-decision', requireHrTierOrExecutive(1), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const decision = String(req.body?.decision ?? '').toUpperCase();
     if (!['APPROVE', 'REJECT'].includes(decision)) {
@@ -598,6 +628,7 @@ requestRouter.post('/:id/hr-decision', requireModuleTier('HR', 1), async (req: R
       remarks: req.body?.remarks,
       approverUserId: activeUserId(req),
       companyId: activeCompanyId(req),
+      approverIsExecutive: isExecutiveUser(req.user as any),
     });
     invalidateRequestFeedCache();
     requestFeedCache.clear();

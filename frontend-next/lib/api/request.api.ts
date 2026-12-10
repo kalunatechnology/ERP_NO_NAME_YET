@@ -81,6 +81,12 @@ export interface NonMeetingRequest {
   company_id: string | null;
 }
 
+export interface MyLeavePolicy {
+  max_consecutive_days: number;
+  types: Array<{ code: string; name: string; deducts_quota: boolean; effective_max_days: number }>;
+  balance: { year: number; quota: number; used: number; pending: number; remaining: number };
+}
+
 export interface CreateNonMeetingInput {
   request_type: 'LEAVE' | 'OTHER';
   title: string;
@@ -89,6 +95,8 @@ export interface CreateNonMeetingInput {
   end_at?: string;
   attachment_url?: string;
   assignee_user_id?: string;
+  /** Kode jenis cuti dari pengaturan HR (hanya LEAVE). */
+  leave_type_code?: string;
   priority?: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
   is_draft?: boolean;
 }
@@ -144,6 +152,8 @@ export const requestApi = {
     (await api.post("/api/v1/requests", payload)).data,
   decideLeaveRequest: async (requestId: string, decision: 'APPROVE' | 'REJECT', remarks?: string) =>
     (await api.post(`/api/v1/requests/${requestId}/hr-decision`, { decision, remarks })).data,
+  getMyLeavePolicy: async (): Promise<MyLeavePolicy> =>
+    (await api.get("/api/v1/requests/leave-policy/my")).data,
   cancelRequest: async (requestId: string, reason?: string) =>
     (await api.post(`/api/v1/requests/${requestId}/cancel-request`, { reason })).data,
   decideRequestCancellation: async (requestId: string, decision: 'APPROVE' | 'REJECT', remarks?: string) =>

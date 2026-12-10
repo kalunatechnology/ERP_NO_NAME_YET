@@ -128,7 +128,7 @@ export function requireModuleAccess(moduleCode: string, mode: 'read' | 'write' =
       }
 
       const isHrSelfService =
-        (normalizedModule === 'HR' && /^\/(meetings\/my|overtimes\/my|payslips\/my)(\/|$)/i.test(req.path))
+        (normalizedModule === 'HR' && /^\/(meetings\/my|overtimes\/my|payslips\/my|leave\/my)(\/|$)/i.test(req.path))
         || normalizedModule === 'REQUESTS'
         || normalizedModule === 'HRMS';
 

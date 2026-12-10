@@ -3,6 +3,8 @@ import { requireModuleAccess } from '../../middlewares/entitlement.middleware';
 import { requireModuleTier } from '../../middlewares/rbac.middleware';
 import { HrService } from './hr.service';
 import { PayrollService } from '../finance/payroll.service';
+import { getLeaveSettings, getMyLeaveSummary, listLeaveBalances, setLeaveQuotaOverride, updateLeaveSettings } from './hr-leave.service';
+import { isExecutiveUser, requireHrTierOrExecutive } from './hr-approval.util';
 
 export const hrRouter = Router();
 export const hrFinanceRouter = Router();
@@ -164,18 +166,18 @@ hrRouter.post('/payroll/draft', requireModuleTier('HR', 2), async (req, res, nex
 });
 
 // --- TIER 2 & TIER 1: Manajemen Operasional HR & Master Karyawan ---
-hrRouter.post('/overtimes/:id/approve', requireModuleTier('HR', 2), async (req, res, next) => {
+hrRouter.post('/overtimes/:id/approve', requireHrTierOrExecutive(2), async (req, res, next) => {
   try {
-    const data = await HrService.approveOvertime(req.companyId!, req.params.id, req.user!.id);
+    const data = await HrService.approveOvertime(req.companyId!, req.params.id, req.user!.id, isExecutiveUser(req.user as any));
     res.json({ success: true, data });
   } catch (err) {
     next(err);
   }
 });
 
-hrRouter.post('/overtimes/:id/reject', requireModuleTier('HR', 2), async (req, res, next) => {
+hrRouter.post('/overtimes/:id/reject', requireHrTierOrExecutive(2), async (req, res, next) => {
   try {
-    const data = await HrService.rejectOvertime(req.companyId!, req.params.id, req.user!.id, req.body.reason);
+    const data = await HrService.rejectOvertime(req.companyId!, req.params.id, req.user!.id, req.body.reason, isExecutiveUser(req.user as any));
     res.json({ success: true, data });
   } catch (err) {
     next(err);
@@ -242,6 +244,65 @@ hrRouter.put('/employees/:id', requireModuleTier('HR', 2), async (req, res, next
   try {
     const data = await PayrollService.updateEmployee(req.companyId!, req.params.id, req.body);
     res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// --- PENGATURAN CUTI: kuota tahunan, batas hari berturut-turut, jenis cuti (HR Tier 1 mengubah) ---
+hrRouter.get('/leave/my', async (req, res, next) => {
+  try {
+    res.json({ success: true, data: await getMyLeaveSummary(req.companyId!, req.user!.id) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+hrRouter.get('/leave/settings', requireModuleTier('HR', 2), async (req, res, next) => {
+  try {
+    res.json({ success: true, data: await getLeaveSettings(req.companyId!, req.tenantId ?? null) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+hrRouter.put('/leave/settings', requireModuleTier('HR', 1), async (req, res, next) => {
+  try {
+    res.json({ success: true, data: await updateLeaveSettings(req.companyId!, req.tenantId ?? null, req.body) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+hrRouter.get('/leave/balances', requireModuleTier('HR', 2), async (req, res, next) => {
+  try {
+    const year = req.query.year ? Number(req.query.year) : undefined;
+    res.json({ success: true, data: await listLeaveBalances(req.companyId!, year) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+hrRouter.put('/leave/quota', requireModuleTier('HR', 1), async (req, res, next) => {
+  try {
+    const { user_id: userId, year, quota_days: quotaDays } = req.body ?? {};
+    if (!userId) {
+      res.status(400).json({ success: false, message: 'user_id wajib diisi.' });
+      return;
+    }
+    const quota = quotaDays === null || quotaDays === undefined || String(quotaDays).trim() === '' ? null : Number(quotaDays);
+    await setLeaveQuotaOverride(req.companyId!, String(userId), Number(year), quota);
+    res.json({ success: true, data: await listLeaveBalances(req.companyId!, Number(year)) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Rincian lembur per karyawan (per tanggal, jam, proyek, alasan, upah) untuk rekap payroll.
+hrRouter.get('/employees/:id/overtime-detail', requireModuleTier('HR', 2), async (req, res, next) => {
+  try {
+    const month = req.query.month ? String(req.query.month) : undefined;
+    res.json({ success: true, data: await HrService.getEmployeeOvertimeDetail(req.companyId!, req.params.id, month) });
   } catch (err) {
     next(err);
   }

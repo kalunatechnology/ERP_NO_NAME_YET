@@ -18,6 +18,8 @@ import { DEFAULT_RECURRING_DAYS, meetingOccurrenceDates, normalizeRecurringDays 
 import { normalizeRequestStatus } from './request-status';
 import { moveOpportunityStage } from '../crm/crm-pipeline.service';
 import { HrService } from '../hr/hr.service';
+import { assertLeaveQuotaStillAvailable, recordLeaveDetail, validateLeaveRequest, type ValidatedLeave } from '../hr/hr-leave.service';
+import { getExecutiveUserIds, isHrTier1User } from '../hr/hr-approval.util';
 
 export interface TaggedUser {
   id: string;
@@ -58,6 +60,8 @@ export interface CreateRequestPayload {
   end_at?: string | Date;
   tagged_users?: TaggedUser[];
   attachment_url?: string;
+  /** Kode jenis cuti (hanya untuk LEAVE) dari pengaturan HR. */
+  leave_type_code?: string;
   is_draft?: boolean;
   priority?: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
   meeting_type?: 'INTERNAL' | 'CLIENT' | 'VENDOR' | 'PROJECT' | 'OTHER';
@@ -94,8 +98,9 @@ static async createRequest(
 ) {
   const {
     request_type,
-    title,
-    description,
+    title: rawTitle,
+    description: rawDescription,
+    leave_type_code,
     amount,
     budget_category,
     bank_target,
@@ -124,6 +129,8 @@ static async createRequest(
     agenda_items = [],
   } = payload;
 
+  let title = rawTitle;
+  let description = rawDescription;
   if (!title || title.trim().length === 0) {
     throw new ValidationError('Judul/Topik request wajib diisi.');
   }
@@ -184,14 +191,27 @@ static async createRequest(
     throw new ValidationError('Tautan Opportunity dan peserta eksternal hanya berlaku untuk Meeting.');
   }
 
+  // Cuti: validasi jenis, batas hari berturut-turut, tabrakan tanggal, dan kuota tahunan.
+  let validatedLeave: ValidatedLeave | null = null;
+  if (request_type === 'LEAVE' && meetingStart && meetingEnd) {
+    validatedLeave = await validateLeaveRequest(companyId, userId, { leave_type_code, start_at: meetingStart, end_at: meetingEnd });
+    title = `[${validatedLeave.type.name}] ${title.trim()}`;
+    const baseDescription = (description ?? '').trim();
+    description = `${baseDescription}${baseDescription ? '\n\n' : ''}Jenis: ${validatedLeave.type.name} | ${validatedLeave.start_date} s/d ${validatedLeave.end_date} | ${validatedLeave.working_days} hari kerja | ${validatedLeave.type.deducts_quota ? 'Memotong kuota cuti' : 'Tidak memotong kuota'}`;
+  }
+
   // ---------------------------------------------------------------------------
   // Leave routing: auto-assign ke HR (jika ada) atau Executive sebagai fallback.
   // Pemohon tidak perlu memilih tujuan secara manual (Requirement §5).
   // ---------------------------------------------------------------------------
   let effectiveAssigneeUserId = assignee_user_id ?? null;
+  // HR Tier 1 tidak boleh meng-ACC cutinya sendiri: pengajuannya dialihkan ke Direktur/Executive.
+  const requesterIsHrLead = request_type === 'LEAVE' ? await isHrTier1User(companyId, userId) : false;
   if (request_type === 'LEAVE' && !effectiveAssigneeUserId) {
-    const hrApprovers = await HrService.getHrTier1Users(companyId);
-    effectiveAssigneeUserId = hrApprovers[0] ?? null;
+    const approvers = requesterIsHrLead
+      ? await getExecutiveUserIds(companyId)
+      : await HrService.getHrTier1Users(companyId);
+    effectiveAssigneeUserId = approvers.filter((id) => id !== userId)[0] ?? null;
   }
 
   /**
@@ -292,6 +312,10 @@ static async createRequest(
       submitted_at: is_draft ? null : new Date(),
       completed_at: is_draft || request_type === 'LEAVE' ? null : new Date(),
     } });
+
+    if (validatedLeave) {
+      await recordLeaveDetail(tx, { requestId: instanceId, companyId, userId, validated: validatedLeave });
+    }
 
     if (request_type === 'MEETING' && meetingStart && meetingEnd) {
       const meetingId = crypto.randomUUID();
@@ -535,12 +559,19 @@ static async createRequest(
    */
   if (!is_draft) {
     if (request_type === 'LEAVE') {
-      await HrService.notifyHrTier1(companyId, userId, {
+      const leaveNotice = {
         title: `Permohonan Cuti/Izin Baru: ${title}`,
-        message: `${requestNumber} memerlukan penanganan HR Level 1.`,
+        message: requesterIsHrLead
+          ? `${requestNumber} diajukan oleh HR Tier 1 dan memerlukan persetujuan Direktur/Executive.`
+          : `${requestNumber} memerlukan penanganan HR Level 1.`,
         actionUrl: `/requests?tab=request&requestId=${instanceId}`,
         referenceId: instanceId,
-      });
+      };
+      if (requesterIsHrLead) {
+        await HrService.notifyUsers(companyId, userId, await getExecutiveUserIds(companyId), leaveNotice);
+      } else {
+        await HrService.notifyHrTier1(companyId, userId, leaveNotice);
+      }
     } else if (request_type === 'OTHER') {
       if (effectiveAssigneeUserId && effectiveAssigneeUserId !== userId) {
         await this.createNotification({
@@ -584,6 +615,8 @@ static async createRequest(
     remarks?: string;
     approverUserId: string;
     companyId: string;
+    /** True bila pemutus adalah Direktur/Company Admin/Super Admin. */
+    approverIsExecutive?: boolean;
   }) {
     const { requestId, decision, approverUserId, companyId } = params;
     const remarks = String(params.remarks ?? '').trim();
@@ -597,6 +630,18 @@ static async createRequest(
     if (!['PENDING_HR', 'REGISTERED'].includes(ticket.status)) {
       throw new ValidationError(`Pengajuan cuti sudah diproses atau tidak menunggu HR (status: ${ticket.status}).`);
     }
+
+    // Tidak ada yang boleh memutuskan cutinya sendiri. Cuti HR Tier 1 hanya diputuskan Direktur/Executive.
+    if (ticket.requester_user_id === approverUserId) {
+      throw new ForbiddenError('Anda tidak dapat menyetujui atau menolak pengajuan cuti milik sendiri.');
+    }
+    const requesterIsHrLead = await isHrTier1User(companyId, ticket.requester_user_id);
+    if (requesterIsHrLead) {
+      if (!params.approverIsExecutive) throw new ForbiddenError('Pengajuan cuti HR Tier 1 hanya dapat diputuskan oleh Direktur/Executive.');
+    } else if (!params.approverIsExecutive && !(await isHrTier1User(companyId, approverUserId))) {
+      throw new ForbiddenError('Hanya HR Tier 1 atau Direktur/Executive yang dapat memutuskan pengajuan cuti.');
+    }
+    if (decision === 'APPROVE') await assertLeaveQuotaStillAvailable(companyId, ticket.requester_user_id, ticket.id);
 
     const nextStatus = decision === 'APPROVE' ? 'APPROVED' : 'REJECTED';
     const now = new Date();

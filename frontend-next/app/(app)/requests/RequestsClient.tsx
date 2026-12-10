@@ -4,12 +4,13 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "re
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, AtSign, Bold, Calendar, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Clock3, Coffee, Briefcase, Eye, FileDown, FileSpreadsheet, FileText, Filter, Italic, Link2, List, LayoutGrid, MapPin, Pencil, Plus, Repeat, Save, Search, Send, ShieldCheck, Strikethrough, Trash2, UserCircle2, Video, X, ClipboardList } from "lucide-react";
 import toast from "react-hot-toast";
-import { MeetingDetail, MeetingRequestSummary, NonMeetingRequest, requestApi } from "@/lib/api/request.api";
+import { MeetingDetail, MeetingRequestSummary, MyLeavePolicy, NonMeetingRequest, requestApi } from "@/lib/api/request.api";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
 import { getUserFacingApiError } from "@/lib/api/error-message";
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { HrPayrollTabs } from "@/components/hr/HrPayrollTabs";
+import { HrLeadOvertimeInbox } from "@/components/hr/HrLeaveOvertimePanels";
 import { loadHrEvidence, uploadHrEvidence } from "@/lib/api/hr-evidence.api";
 import api from "@/lib/api/axios";
 
@@ -59,6 +60,8 @@ export default function RequestsClient(){
     [user?.enabled_modules],
   );
   const canDeleteMeeting = userRole === "super_admin" || hrTier <= 2;
+  // Direktur/Company Admin memutuskan cuti & lembur milik HR Tier 1 (HR tidak boleh ACC miliknya sendiri).
+  const isExecutive = ["super_admin", "company_admin", "director"].includes(String(userRole ?? "").toLowerCase());
   const [activeTab,setActiveTab]=useState<'meeting'|'request'|'overtime'|'hr_ops'|'hr_lead'>('meeting');
   const [meetingView, setMeetingView] = useState<'cards' | 'table'>('cards');
   useEffect(() => {
@@ -714,7 +717,7 @@ export default function RequestsClient(){
                       <td className="px-4 py-3"><span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold ${cancellationPending?'bg-amber-50 text-amber-800':approved?'bg-emerald-50 text-emerald-800':req.status==='REJECTED'?'bg-red-50 text-red-700':awaitingHr&&hrTier===1?'bg-amber-50 text-amber-800':'bg-slate-100 text-slate-700'}`}>{cancellationPending?'MENUNGGU ACC PEMBATALAN':req.status==='PENDING_HR'||(awaitingHr&&hrTier===1)?'MENUNGGU HR':req.status==='APPROVED'?'DISETUJUI':req.status==='REJECTED'?'DITOLAK':req.status}</span></td>
                       <td className="whitespace-nowrap px-4 py-3 text-slate-600">{req.assignee_user?.name||'—'}</td>
                       <td className="px-4 py-3"><div className="flex min-w-[190px] flex-wrap justify-end gap-1.5">
-                        {hrTier===1&&awaitingHr&&<>
+                        {(hrTier===1||isExecutive)&&awaitingHr&&req.created_by_id!==user?.id&&<>
                           {rejectingLeaveId===req.id?<div className="flex w-full flex-wrap justify-end gap-1.5"><input value={leaveRejectionRemarks} onChange={(event)=>setLeaveRejectionRemarks(event.target.value)} placeholder="Alasan penolakan wajib" aria-label="Alasan penolakan cuti" className="h-8 min-w-40 flex-1 rounded-lg border border-red-200 px-2" disabled={leaveDecisionBusyId===req.id}/><button type="button" onClick={()=>void decideLeaveRequest(req,'REJECT')} disabled={leaveDecisionBusyId===req.id||!leaveRejectionRemarks.trim()} className="h-8 rounded-lg bg-red-600 px-2.5 font-bold text-white disabled:opacity-50">{leaveDecisionBusyId===req.id?'…':'Konfirmasi Tolak'}</button><button type="button" onClick={()=>{setRejectingLeaveId(null);setLeaveRejectionRemarks('');}} className="h-8 rounded-lg border border-slate-200 px-2">Batal</button></div>:<><button type="button" onClick={()=>{setRejectingLeaveId(req.id);setLeaveRejectionRemarks('');}} className="h-8 rounded-lg border border-red-200 px-2.5 font-bold text-red-700">Tolak</button><button type="button" onClick={()=>void decideLeaveRequest(req,'APPROVE')} disabled={leaveDecisionBusyId===req.id} className="h-8 rounded-lg bg-emerald-600 px-2.5 font-bold text-white disabled:opacity-50">{leaveDecisionBusyId===req.id?'Menyimpan…':'ACC Cuti'}</button></>}
                         </>}
                         {hrTier===1&&cancellationPending&&<><button type="button" onClick={()=>void decideCancellation(req,'REJECT')} disabled={cancelActionBusyId===req.id} className="h-8 rounded-lg border border-red-200 px-2.5 font-bold text-red-700 disabled:opacity-50">Tolak Batal</button><button type="button" onClick={()=>void decideCancellation(req,'APPROVE')} disabled={cancelActionBusyId===req.id} className="h-8 rounded-lg bg-emerald-600 px-2.5 font-bold text-white disabled:opacity-50">ACC Batal</button></>}
@@ -735,7 +738,8 @@ export default function RequestsClient(){
         </div>
       )}
 
-      {(activeTab === 'overtime' || (activeTab === 'hr_ops' && hrTier <= 2) || (activeTab === 'hr_lead' && hrTier === 1)) && (
+      {activeTab === 'overtime' && isExecutive && <HrLeadOvertimeInbox />}
+{(activeTab === 'overtime' || (activeTab === 'hr_ops' && hrTier <= 2) || (activeTab === 'hr_lead' && hrTier === 1)) && (
         <HrPayrollTabs
           section={activeTab === 'overtime' ? 'overtime' : activeTab === 'hr_ops' ? 'ops' : 'lead'}
           hrTier={hrTier}
@@ -1271,9 +1275,31 @@ function NewNonMeetingRequestModal({members,busy,onClose,onSuccess}:{members:Mem
   const [attachmentUrl,setAttachmentUrl]=useState("");
   const [attachmentName,setAttachmentName]=useState("");
   const [uploadingAttachment,setUploadingAttachment]=useState(false);
+  const [leavePolicy,setLeavePolicy]=useState<MyLeavePolicy|null>(null);
+  const [leaveTypeCode,setLeaveTypeCode]=useState('');
+  useEffect(()=>{
+    if(type!=='LEAVE'||leavePolicy)return;
+    let cancelled=false;
+    requestApi.getMyLeavePolicy().then(policy=>{if(cancelled)return;setLeavePolicy(policy);setLeaveTypeCode(current=>current||policy.types[0]?.code||'');}).catch(()=>{});
+    return()=>{cancelled=true;};
+  },[type,leavePolicy]);
+  const selectedLeaveType=leavePolicy?.types.find(item=>item.code===leaveTypeCode)??null;
+  // Hari kerja Senin–Jumat antara dua tanggal (yyyy-mm-dd), inklusif.
+  const leaveWorkingDays=useMemo(()=>{
+    if(type!=='LEAVE'||!startAt||!endAt||endAt<startAt)return 0;
+    let count=0;const cursor=new Date(`${startAt}T00:00:00Z`);const last=new Date(`${endAt}T00:00:00Z`);
+    while(cursor<=last){const d=cursor.getUTCDay();if(d!==0&&d!==6)count+=1;cursor.setUTCDate(cursor.getUTCDate()+1);}
+    return count;
+  },[type,startAt,endAt]);
+  const leaveOverMax=Boolean(selectedLeaveType&&leaveWorkingDays>selectedLeaveType.effective_max_days);
+  const leaveOverQuota=Boolean(selectedLeaveType?.deducts_quota&&leavePolicy&&leaveWorkingDays>leavePolicy.balance.remaining);
   async function handleSubmit(event:React.FormEvent){
     event.preventDefault();
     if(!title.trim()){toast.error('Judul request wajib diisi.');return;}
+    if(type==='LEAVE'&&leavePolicy&&!leaveTypeCode){toast.error('Pilih jenis cuti/izin.');return;}
+    if(type==='LEAVE'&&startAt&&endAt&&endAt>=startAt&&leaveWorkingDays<1){toast.error('Rentang tanggal tidak memuat hari kerja (Senin–Jumat).');return;}
+    if(type==='LEAVE'&&leaveOverMax&&selectedLeaveType){toast.error(`Cuti ${selectedLeaveType.name} maksimal ${selectedLeaveType.effective_max_days} hari kerja berturut-turut.`);return;}
+    if(type==='LEAVE'&&leaveOverQuota&&leavePolicy){toast.error(`Sisa kuota cuti ${leavePolicy.balance.year} hanya ${Math.max(leavePolicy.balance.remaining,0)} hari.`);return;}
     if(type==='LEAVE'&&(!startAt||!endAt)){toast.error('Tanggal dan jam mulai serta selesai wajib diisi untuk cuti/izin.');return;}
     if(type==='LEAVE'&&startAt&&endAt&&endAt<startAt){toast.error('Tanggal selesai cuti harus sama dengan atau setelah tanggal mulai.');return;}
     if(type==='OTHER'&&startAt&&endAt&&endAt<=startAt){toast.error('Waktu selesai harus setelah waktu mulai.');return;}
@@ -1284,6 +1310,7 @@ function NewNonMeetingRequestModal({members,busy,onClose,onSuccess}:{members:Mem
         start_at:startAt?(type==='LEAVE'?localDateBoundaryIso(startAt):new Date(startAt).toISOString()):undefined,
         end_at:endAt?(type==='LEAVE'?localDateBoundaryIso(endAt,true):new Date(endAt).toISOString()):undefined,
         attachment_url:attachmentUrl||undefined,
+        leave_type_code:type==='LEAVE'&&leaveTypeCode?leaveTypeCode:undefined,
         assignee_user_id:type==='OTHER'&&assigneeId?assigneeId:undefined,
       });
       toast.success(type==='LEAVE'?'Request cuti/izin berhasil dibuat.':'Request berhasil dibuat.');
@@ -1299,6 +1326,18 @@ function NewNonMeetingRequestModal({members,busy,onClose,onSuccess}:{members:Mem
       <div className="flex gap-2 rounded-xl bg-[#F4F6FB] p-1">
         {(['LEAVE','OTHER'] as const).map(t=><button key={t} type="button" onClick={()=>{setType(t);setStartAt('');setEndAt('');}} className={`flex-1 rounded-lg py-2.5 text-sm font-bold transition ${type===t?'bg-white text-[#2B7A42] shadow-sm':'text-[#64748B] hover:text-[#2B7A42]'}`}>{t==='LEAVE'?'Cuti / Izin':'Other Request'}</button>)}
       </div>
+      {type==='LEAVE'&&leavePolicy&&<div className="space-y-2">
+        <label className="block"><span className="mb-1.5 block text-sm font-bold text-[#0876CD]">Jenis Cuti / Izin</span>
+          <select value={leaveTypeCode} onChange={event=>setLeaveTypeCode(event.target.value)} className="h-11 w-full rounded-xl border border-[#D7E2EE] bg-white px-3 text-sm" aria-label="Jenis cuti atau izin">
+            {leavePolicy.types.map(item=><option key={item.code} value={item.code}>{item.name}{item.deducts_quota?' — memotong kuota':' — tidak memotong kuota'}</option>)}
+          </select>
+        </label>
+        <div className="rounded-xl border border-[#D7E2EE] bg-[#F8FAFC] p-3 text-xs text-[#334155]">
+          <div>Kuota cuti {leavePolicy.balance.year}: <b>{leavePolicy.balance.quota}</b> hari · terpakai <b>{leavePolicy.balance.used}</b> · menunggu ACC <b>{leavePolicy.balance.pending}</b> · <span className={leavePolicy.balance.remaining<=0?'font-bold text-red-700':'font-bold text-emerald-700'}>sisa {leavePolicy.balance.remaining} hari</span></div>
+          {selectedLeaveType&&<div className="mt-1">Maksimal berturut-turut: <b>{selectedLeaveType.effective_max_days}</b> hari kerja (Senin–Jumat).</div>}
+          {startAt&&endAt&&endAt>=startAt&&<div className={`mt-1 font-semibold ${leaveOverMax||leaveOverQuota?'text-red-700':'text-[#163D64]'}`}>Durasi pengajuan: {leaveWorkingDays} hari kerja{leaveOverMax?' — melebihi batas berturut-turut':leaveOverQuota?' — melebihi sisa kuota':selectedLeaveType?.deducts_quota?` — sisa kuota setelah ACC ${leavePolicy.balance.remaining-leaveWorkingDays} hari`:''}</div>}
+        </div>
+      </div>}
       <Field label="Judul Request" required value={title} onChange={setTitle}/>
       <TextArea label="Deskripsi" rows={4} value={description} onChange={setDescription}/>
       <div className="grid gap-4 sm:grid-cols-2">

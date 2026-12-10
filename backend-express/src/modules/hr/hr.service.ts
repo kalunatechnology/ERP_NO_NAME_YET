@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import prisma from '../../config/database';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../utils/errors';
 import { PayrollService } from '../finance/payroll.service';
+import { getExecutiveUserIds, isHrTier1User } from './hr-approval.util';
 
 let hrTablesInitialized = false;
 
@@ -95,7 +96,13 @@ export class HrService {
   }
 
   static async notifyHrTier1(companyId: string, actorId: string, params: { title: string; message: string; actionUrl: string; referenceId: string }) {
-    const recipients = (await this.getHrTier1Users(companyId).catch(() => [])).filter((id) => id !== actorId);
+    const recipients = await this.getHrTier1Users(companyId).catch(() => [] as string[]);
+    await this.notifyUsers(companyId, actorId, recipients, params);
+  }
+
+  /** Kirim notifikasi approval ke daftar user tertentu (pelaku sendiri selalu dikecualikan). */
+  static async notifyUsers(companyId: string, actorId: string, recipientIds: string[], params: { title: string; message: string; actionUrl: string; referenceId: string }) {
+    const recipients = [...new Set(recipientIds)].filter((id) => id !== actorId);
     if (!recipients.length) return;
     const now = new Date();
     for (const recipientId of recipients) {
@@ -241,10 +248,17 @@ export class HrService {
         status: 'SUBMITTED',
       },
     });
-    await this.notifyHrTier1(companyId, userId, {
-      title: 'Pengajuan lembur baru', message: `${emp.employee_name || emp.employee_number} mengajukan lembur ${hours} jam.`,
-      actionUrl: '/requests?tab=hr_ops', referenceId: created.id,
-    }).catch(() => null);
+    // Lembur HR Tier 1 tidak boleh diputuskan HR sendiri: eskalasi ke Direktur/Executive.
+    const submitterIsHrLead = await isHrTier1User(companyId, userId);
+    const notice = {
+      title: 'Pengajuan lembur baru',
+      message: submitterIsHrLead
+        ? `${emp.employee_name || emp.employee_number} (HR Tier 1) mengajukan lembur ${hours} jam dan menunggu persetujuan Direktur/Executive.`
+        : `${emp.employee_name || emp.employee_number} mengajukan lembur ${hours} jam.`,
+      actionUrl: submitterIsHrLead ? '/requests?tab=overtime' : '/requests?tab=hr_ops', referenceId: created.id,
+    };
+    if (submitterIsHrLead) await this.notifyUsers(companyId, userId, await getExecutiveUserIds(companyId), notice).catch(() => null);
+    else await this.notifyHrTier1(companyId, userId, notice).catch(() => null);
     return created;
   }
 
@@ -482,6 +496,86 @@ export class HrService {
     return { overtime_rate: rate, overtime_amount: amount };
   }
 
+  /**
+   * Lembur milik HR Tier 1 hanya boleh diputuskan Direktur/Executive (bukan HR, bukan dirinya sendiri).
+   * Lembur karyawan lain tetap diputuskan HR.
+   */
+  private static async assertCanDecideOvertime(companyId: string, requesterUserId: string, approverId: string, approverIsExecutive: boolean) {
+    const requesterIsHrLead = await isHrTier1User(companyId, requesterUserId);
+    if (requesterIsHrLead && !approverIsExecutive) {
+      throw new ForbiddenError('Lembur HR Tier 1 hanya dapat diputuskan oleh Direktur/Executive.');
+    }
+    if (!requesterIsHrLead && !approverIsExecutive && !(await isHrTier1User(companyId, approverId))
+      && !(await (prisma as any).iam_user_module_assignment.findFirst({
+        where: { company_id: companyId, user_id: approverId, module_code: { in: ['HR', 'HRMS'] }, tier_level: { lte: 2 }, status: 'ACTIVE' }, select: { user_id: true },
+      }).catch(() => null))) {
+      throw new ForbiddenError('Anda tidak berwenang memutuskan lembur ini.');
+    }
+  }
+
+  /** Antrean lembur milik HR Tier 1 yang menunggu keputusan Direktur/Executive. */
+  static async listHrLeadOvertimesForExecutive(companyId: string) {
+    await ensureHrTables();
+    const hrLeadIds = await this.getHrTier1Users(companyId).catch(() => [] as string[]);
+    if (!hrLeadIds.length) return [];
+    const rows = await prisma.hr_overtime_request.findMany({
+      where: { company_id: companyId, user_id: { in: hrLeadIds }, status: { in: ['SUBMITTED', 'VERIFIED_HR_STAFF'] } },
+      orderBy: { work_date: 'desc' }, take: 100,
+    });
+    const users = await prisma.iam_user.findMany({ where: { id: { in: rows.map((row) => row.user_id) } }, select: { id: true, full_name: true, email: true } });
+    const nameById = new Map(users.map((user) => [user.id, user.full_name || user.email]));
+    return rows.map((row) => ({ ...row, employee_name: nameById.get(row.user_id) ?? 'HR Tier 1' }));
+  }
+
+  /** Rincian lembur satu karyawan (per tanggal) untuk rekap & audit payroll. */
+  static async getEmployeeOvertimeDetail(companyId: string, employeeId: string, month?: string) {
+    await ensureHrTables();
+    const employee = await prisma.master_employee.findFirst({
+      where: { id: employeeId, company_id: companyId },
+      select: { id: true, employee_number: true, employee_name: true },
+    });
+    if (!employee) throw new NotFoundError('Karyawan');
+    const where: any = { company_id: companyId, employee_id: employeeId };
+    if (month) {
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new ValidationError('Format bulan harus YYYY-MM.');
+      const [year, mon] = month.split('-').map(Number);
+      where.work_date = { gte: new Date(Date.UTC(year, mon - 1, 1)), lt: new Date(Date.UTC(year, mon, 1)) };
+    }
+    const rows = await prisma.hr_overtime_request.findMany({ where, orderBy: [{ work_date: 'desc' }, { start_time: 'desc' }], take: 500 });
+    const projectIds = [...new Set(rows.map((row) => row.project_id).filter((id): id is string => Boolean(id)))];
+    const projects = projectIds.length
+      ? await prisma.project_project.findMany({ where: { company_id: companyId, id: { in: projectIds } }, select: { id: true, project_code: true, project_name: true } })
+      : [];
+    const projectById = new Map(projects.map((project) => [project.id, project]));
+    const items = rows.map((row) => ({
+      id: row.id,
+      work_date: row.work_date,
+      start_time: row.start_time,
+      end_time: row.end_time,
+      duration_hours: Number(row.duration_hours),
+      overtime_rate: Number(row.overtime_rate),
+      overtime_amount: Number(row.overtime_amount),
+      reason: row.reason,
+      status: row.status,
+      evidence_url: row.evidence_url,
+      payroll_run_id: row.payroll_run_id,
+      project: row.project_id ? (projectById.get(row.project_id) ?? null) : null,
+    }));
+    const sum = (statuses: string[], key: 'duration_hours' | 'overtime_amount') =>
+      Math.round(items.filter((item) => statuses.includes(item.status)).reduce((total, item) => total + item[key], 0) * 100) / 100;
+    return {
+      employee,
+      month: month ?? null,
+      summary: {
+        approved_hours: sum(['APPROVED'], 'duration_hours'),
+        approved_amount: sum(['APPROVED'], 'overtime_amount'),
+        pending_hours: sum(['SUBMITTED', 'VERIFIED_HR_STAFF'], 'duration_hours'),
+        pending_amount: sum(['SUBMITTED', 'VERIFIED_HR_STAFF'], 'overtime_amount'),
+      },
+      items,
+    };
+  }
+
   /** Tier 2: Verifikasi operasional oleh Anak Buah HR. */
   static async verifyOvertime(companyId: string, overtimeId: string, verifierId: string) {
     await ensureHrTables();
@@ -497,11 +591,12 @@ export class HrService {
   }
 
   /** Tier 1: Final approval oleh Kepala HR agar masuk antrean payroll. */
-  static async approveOvertime(companyId: string, overtimeId: string, approverId: string) {
+  static async approveOvertime(companyId: string, overtimeId: string, approverId: string, approverIsExecutive = false) {
     await ensureHrTables();
     const row = await prisma.hr_overtime_request.findFirst({ where: { id: overtimeId, company_id: companyId } });
     if (!row) throw new NotFoundError('Pengajuan lembur');
     if (row.user_id === approverId) throw new ForbiddenError('Tidak dapat menyetujui lembur milik sendiri.');
+    await this.assertCanDecideOvertime(companyId, row.user_id, approverId, approverIsExecutive);
     if (!['SUBMITTED', 'VERIFIED_HR_STAFF'].includes(row.status)) {
       throw new ConflictError('Status lembur tidak valid untuk persetujuan final.');
     }
@@ -513,10 +608,12 @@ export class HrService {
   }
 
   /** Tier 1: Penolakan lembur oleh Kepala HR. */
-  static async rejectOvertime(companyId: string, overtimeId: string, approverId: string, reason?: string) {
+  static async rejectOvertime(companyId: string, overtimeId: string, approverId: string, reason?: string, approverIsExecutive = false) {
     await ensureHrTables();
     const row = await prisma.hr_overtime_request.findFirst({ where: { id: overtimeId, company_id: companyId } });
     if (!row) throw new NotFoundError('Pengajuan lembur');
+    if (row.user_id === approverId) throw new ForbiddenError('Tidak dapat menolak lembur milik sendiri.');
+    await this.assertCanDecideOvertime(companyId, row.user_id, approverId, approverIsExecutive);
     if (!['SUBMITTED', 'VERIFIED_HR_STAFF'].includes(row.status)) {
       throw new ConflictError('Status lembur tidak valid untuk penolakan.');
     }
