@@ -227,6 +227,20 @@ export class PayrollService {
     } });
   }
 
+  static async deleteEmployeePermanently(companyId: string, employeeId: string) {
+    const employee = await prisma.master_employee.findFirst({ where: { company_id: companyId, id: employeeId }, select: { id: true } });
+    if (!employee) throw new NotFoundError('Karyawan');
+    try {
+      return await prisma.master_employee.delete({ where: { id: employeeId } });
+    } catch (err: any) {
+      const msg = String(err?.message ?? '');
+      if (err?.code === 'P2003' || err?.code === 'P2010' || err?.code === 'P2014' || /foreign key|violates|constraint/i.test(msg)) {
+        throw new ConflictError('Karyawan memiliki riwayat (payroll/absensi/dll) sehingga tidak dapat dihapus permanen. Biarkan berstatus Nonaktif.');
+      }
+      throw err;
+    }
+  }
+
   static async deactivateEmployee(companyId: string, employeeId: string) {
     const employee = await prisma.master_employee.findFirst({ where: { company_id: companyId, id: employeeId }, select: { id: true } });
     if (!employee) throw new NotFoundError('Karyawan');

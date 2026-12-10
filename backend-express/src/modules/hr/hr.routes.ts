@@ -249,7 +249,10 @@ hrRouter.put('/employees/:id', requireModuleTier('HR', 2), async (req, res, next
 
 hrRouter.delete('/employees/:id', requireModuleTier('HR', 2), async (req, res, next) => {
   try {
-    const data = await PayrollService.deactivateEmployee(req.companyId!, req.params.id);
+    const permanent = ['1', 'true'].includes(String(req.query.permanent ?? '').toLowerCase());
+    const data = permanent
+      ? await PayrollService.deleteEmployeePermanently(req.companyId!, req.params.id)
+      : await PayrollService.deactivateEmployee(req.companyId!, req.params.id);
     res.json({ success: true, data });
   } catch (err) {
     next(err);
