@@ -539,7 +539,7 @@ export default function RequestsClient(){
 
         {/* Bottom Row: Segmented Filters for Request (Leave / Other) */}
         {activeTab === 'request' && (
-          <div className="flex flex-wrap items-center gap-2 border-t border-[#F0F0F0] pt-2 xl:flex-nowrap xl:overflow-x-auto">
+          <div className="flex flex-wrap items-center gap-2 border-t border-[#F0F0F0] pt-2">
             <div className="relative min-w-[180px] flex-1 xl:max-w-[260px]"><Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400"/><input type="text" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Cari request..." className="h-9 w-full rounded-xl border border-[#E2E8F0] bg-white pl-9 pr-8 text-xs outline-none focus:border-[#163D64]"/>{searchQuery&&<button type="button" onClick={()=>setSearchQuery("")} aria-label="Hapus pencarian" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400"><X size={13}/></button>}</div>
             <div className="flex shrink-0 items-center gap-2">
               <span className="text-3xs font-bold text-[#64748B] uppercase tracking-wider hidden sm:inline">Kategori:</span>
@@ -702,8 +702,8 @@ export default function RequestsClient(){
           </div>
           {loading ? <div className="p-12 text-center text-xs text-slate-500">Memuat daftar pengajuan…</div> : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1120px] border-collapse text-left text-xs">
-                <thead className="bg-[#F8FAFC] text-[10px] uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-3">Nomor / Jenis</th><th className="px-4 py-3">Pemohon / Detail</th><th className="px-4 py-3">Tanggal Cuti</th><th className="px-4 py-3">Tanggal Pengajuan</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">PIC</th><th className="px-4 py-3 text-right">Aksi</th></tr></thead>
+              <table className="w-full border-collapse text-left text-xs">
+                <thead className="bg-[#F8FAFC] text-[10px] uppercase tracking-wide text-slate-500"><tr><th className="px-3 py-3">Nomor / Jenis</th><th className="px-3 py-3">Pemohon / Detail</th><th className="px-3 py-3">Tanggal Cuti</th><th className="px-3 py-3">Tgl Pengajuan</th><th className="px-3 py-3">Status</th><th className="px-3 py-3">PIC</th><th className="px-3 py-3 text-right">Aksi</th></tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {pagedNonMeeting.map((req) => {
                     const isLeave = req.request_type === 'LEAVE';
@@ -712,11 +712,11 @@ export default function RequestsClient(){
                     const cancellationPending = req.status === 'CANCELLATION_PENDING';
                     const requesterCanCancel = req.created_by_id === user?.id && ['PENDING_HR', 'REGISTERED', 'APPROVED', 'COMPLETED', 'IN_PROGRESS', 'DISBURSED'].includes(req.status);
                     return <tr key={req.id} className="align-top hover:bg-slate-50/70">
-                      <td className="whitespace-nowrap px-4 py-3"><div className="font-mono font-bold text-[#163D64]">#{req.request_number}</div><span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[9px] font-bold ${isLeave?'bg-amber-100 text-amber-800':'bg-emerald-100 text-emerald-800'}`}>{isLeave?'CUTI / IZIN':'REQUEST LAIN'}</span></td>
-                      <td className="max-w-[360px] px-4 py-3"><div className="font-semibold text-slate-900">{req.requester_user?.name || 'Karyawan'} · {req.title}</div><p className="mt-1 whitespace-normal text-slate-600">{req.description || 'Tanpa deskripsi'}</p>{isLeave&&req.attachment_url&&<RequestAttachmentPreview attachmentUrl={req.attachment_url} forHr={hrTier<=2}/>}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-slate-700">{isLeave&&req.start_at&&req.end_at?<><div className="font-semibold">{displayDateOnly(req.start_at)}</div><div className="mt-1 text-slate-500">s/d {displayDateOnly(req.end_at)}</div></>:<span className="text-slate-400">—</span>}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-slate-600">{req.created_at?new Date(req.created_at).toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'}):'—'}</td>
-                      <td className="px-4 py-3">
+                      <td className="whitespace-nowrap px-3 py-3"><div className="font-mono font-bold text-[#163D64]">#{req.request_number}</div><span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[9px] font-bold ${isLeave?'bg-amber-100 text-amber-800':'bg-emerald-100 text-emerald-800'}`}>{isLeave?'CUTI / IZIN':'REQUEST LAIN'}</span></td>
+                      <td className="min-w-[180px] max-w-[300px] px-3 py-3"><div className="font-semibold text-slate-900">{req.requester_user?.name || 'Karyawan'} · {req.title}</div><p className="mt-1 whitespace-normal text-slate-600">{req.description || 'Tanpa deskripsi'}</p>{isLeave&&req.attachment_url&&<RequestAttachmentPreview attachmentUrl={req.attachment_url} forHr={hrTier<=2}/>}</td>
+                      <td className="whitespace-nowrap px-3 py-3 text-slate-700">{isLeave&&req.start_at&&req.end_at?<><div className="font-semibold">{displayDateOnly(req.start_at)}</div><div className="mt-1 text-slate-500">s/d {displayDateOnly(req.end_at)}</div></>:<span className="text-slate-400">—</span>}</td>
+                      <td className="whitespace-nowrap px-3 py-3 text-slate-600">{req.created_at?new Date(req.created_at).toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'}):'—'}</td>
+                      <td className="px-3 py-3">
                         <div className="flex flex-col items-start gap-1">
                           <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold ${cancellationPending?'bg-amber-50 text-amber-800':approved?'bg-emerald-50 text-emerald-800':req.status==='REJECTED'?'bg-red-50 text-red-700':awaitingHr?'bg-amber-50 text-amber-800':'bg-slate-100 text-slate-700'}`}>
                             {isLeave && !awaitingHr && <Lock size={10} />}
@@ -729,8 +729,8 @@ export default function RequestsClient(){
                           )}
                         </div>
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-slate-600">{req.assignee_user?.name||'—'}</td>
-                      <td className="px-4 py-3"><div className="flex min-w-[190px] flex-wrap justify-end gap-1.5">
+                      <td className="px-3 py-3 text-slate-600">{req.assignee_user?.name||'—'}</td>
+                      <td className="px-3 py-3"><div className="flex flex-wrap justify-end gap-1.5">
                         {isLeave && req.created_by_id === user?.id && (
                           awaitingHr ? (
                             <button type="button" onClick={()=>setEditingLeave(req)} className="inline-flex h-8 items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 font-semibold text-[#0876CD] hover:bg-sky-100"><Pencil size={13}/>Edit</button>

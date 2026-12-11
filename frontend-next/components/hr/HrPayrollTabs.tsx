@@ -1189,7 +1189,7 @@ function OvertimeReviewTable({
         <label className="flex min-w-0 flex-col gap-1 xl:col-span-2"><span className="text-[10px] font-semibold text-slate-500">Status</span><select aria-label="Status pengajuan" value={status} onChange={(event) => changeFilter(setStatus)(event.target.value)} className="h-9 min-w-0 rounded-lg border border-slate-200 bg-white px-2.5"><option value="ALL">Semua status</option>{availableStatuses.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
-        <table className="w-full min-w-[1050px] border-collapse text-left">
+        <table className="w-full border-collapse text-left">
           <thead className="bg-[#F8FAFC] text-[10px] uppercase tracking-wide text-slate-500"><tr>
             {mode !== "personal" && <th className="px-4 py-3 font-bold">Karyawan</th>}
             <th className="px-4 py-3 font-bold">Tanggal &amp; Waktu</th><th className="px-4 py-3 font-bold">Durasi</th><th className="px-4 py-3 font-bold">Tarif / Estimasi</th><th className="px-4 py-3 font-bold">Alasan &amp; Proyek</th><th className="px-4 py-3 font-bold">Status</th><th className="px-4 py-3 text-right font-bold">Aksi</th>
