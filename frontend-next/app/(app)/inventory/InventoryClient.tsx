@@ -43,6 +43,24 @@ const FILE_KIND_META: Record<FileKind, { label: string; badgeClass: string; icon
   OTHER: { label: "Lainnya", badgeClass: "bg-slate-100 text-slate-700 border-slate-200", iconBgClass: "bg-slate-100 text-slate-700" },
 };
 
+const INTERNAL_FILE_CATEGORIES = [
+  { value: "GENERAL", label: "Umum" },
+  { value: "DOCUMENT", label: "Dokumen" },
+  { value: "PRODUCT_IMPORT", label: "Impor produk" },
+  { value: "PRODUCT_SPEC", label: "Spesifikasi produk" },
+  { value: "POLICY", label: "Kebijakan / SOP" },
+  { value: "CONTRACT", label: "Kontrak / komersial" },
+  { value: "WARRANTY", label: "Garansi / manual" },
+  { value: "IMAGE", label: "Gambar" },
+  { value: "VIDEO", label: "Video" },
+  { value: "AUDIO", label: "Audio" },
+  { value: "OTHER", label: "Lainnya" },
+] as const;
+
+const INTERNAL_FILE_CATEGORY_LABEL: Record<string, string> = Object.fromEntries(
+  INTERNAL_FILE_CATEGORIES.map((item) => [item.value, item.label])
+);
+
 function classifyInternalFile(doc: InventoryDocument): FileKind {
   if (doc.is_link || doc.mime_type === "text/uri-list") return "LINK";
   const mime = String(doc.mime_type || "").toLowerCase();
@@ -222,14 +240,23 @@ export default function InventoryClient() {
     )
   );
   const [fileTypeFilter, setFileTypeFilter] = useState<"ALL" | FileKind>("ALL");
+  const [fileCategoryFilter, setFileCategoryFilter] = useState<string>("ALL");
   const fileKindCounts = useMemo(() => {
     const counts: Record<FileKind, number> = { DOCUMENT: 0, IMAGE: 0, AUDIO: 0, VIDEO: 0, LINK: 0, OTHER: 0 };
-    for (const doc of documents) counts[classifyInternalFile(doc)] += 1;
+    for (const doc of documents) {
+      if (fileCategoryFilter !== "ALL" && String(doc.category || "").toUpperCase() !== fileCategoryFilter) continue;
+      counts[classifyInternalFile(doc)] += 1;
+    }
     return counts;
-  }, [documents]);
+  }, [documents, fileCategoryFilter]);
   const classifiedDocuments = useMemo(
-    () => (fileTypeFilter === "ALL" ? documents : documents.filter((doc) => classifyInternalFile(doc) === fileTypeFilter)),
-    [documents, fileTypeFilter]
+    () =>
+      documents.filter((doc) => {
+        if (fileTypeFilter !== "ALL" && classifyInternalFile(doc) !== fileTypeFilter) return false;
+        if (fileCategoryFilter !== "ALL" && String(doc.category || "").toUpperCase() !== fileCategoryFilter) return false;
+        return true;
+      }),
+    [documents, fileTypeFilter, fileCategoryFilter]
   );
   const documentsTable = useTablePagination(
     classifiedDocuments,
@@ -775,19 +802,7 @@ export default function InventoryClient() {
                 onChange={(val) => setDocumentForm({ ...documentForm, category: val })}
                 placeholder="Pilih kategori file..."
                 searchPlaceholder="Cari kategori..."
-                options={[
-                  { value: "GENERAL", label: "Umum" },
-                  { value: "DOCUMENT", label: "Dokumen" },
-                  { value: "PRODUCT_IMPORT", label: "Impor produk" },
-                  { value: "PRODUCT_SPEC", label: "Spesifikasi produk" },
-                  { value: "POLICY", label: "Kebijakan / SOP" },
-                  { value: "CONTRACT", label: "Kontrak / komersial" },
-                  { value: "WARRANTY", label: "Garansi / manual" },
-                  { value: "IMAGE", label: "Gambar" },
-                  { value: "VIDEO", label: "Video" },
-                  { value: "AUDIO", label: "Audio" },
-                  { value: "OTHER", label: "Lainnya" },
-                ]}
+                options={INTERNAL_FILE_CATEGORIES.map((c) => ({ value: c.value, label: c.label }))}
               />
             </div>
             {documentMode === "FILE" ? (
@@ -807,16 +822,29 @@ export default function InventoryClient() {
         <section className="rounded-xl border border-[#DCE3EB] bg-white p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-bold">Ruang file internal</h2>
-            <TableSearchBar
-              query={documentsTable.query}
-              onQueryChange={documentsTable.setQuery}
-              onSearchSubmit={documentsTable.applySearch}
-              onReset={documentsTable.resetSearch}
-              placeholder="Cari judul, kategori, atau nama file..."
-              totalItems={classifiedDocuments.length}
-              filteredCount={documentsTable.totalItems}
-              showSubmitButton={false}
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Filter kategori file internal"
+                value={fileCategoryFilter}
+                onChange={(e) => { setFileCategoryFilter(e.target.value); documentsTable.setPage(1); }}
+                className="input h-9 min-w-[170px] text-xs"
+              >
+                <option value="ALL">Semua kategori</option>
+                {INTERNAL_FILE_CATEGORIES.map((cat) => (
+                  <option key={cat.value} value={cat.value}>{cat.label}</option>
+                ))}
+              </select>
+              <TableSearchBar
+                query={documentsTable.query}
+                onQueryChange={documentsTable.setQuery}
+                onSearchSubmit={documentsTable.applySearch}
+                onReset={documentsTable.resetSearch}
+                placeholder="Cari judul, kategori, atau nama file..."
+                totalItems={classifiedDocuments.length}
+                filteredCount={documentsTable.totalItems}
+                showSubmitButton={false}
+              />
+            </div>
           </div>
           <div className="mb-3 flex flex-wrap items-center gap-1.5 border-b border-slate-100 pb-3 text-xs">
             <button
@@ -889,7 +917,7 @@ function DocumentRow({ document, onDownload }: { document: InventoryDocument; on
             </span>
           </div>
           <p className="truncate text-2xs text-text-secondary">
-            {rawUrl} · {document.category} · {isLink ? "Tautan" : `${Math.max(1, Math.round(Number(document.file_size) / 1024))} KB`} · {new Date(document.created_at).toLocaleDateString("id-ID")}
+            {rawUrl} · {INTERNAL_FILE_CATEGORY_LABEL[String(document.category || "").toUpperCase()] || document.category} · {isLink ? "Tautan" : `${Math.max(1, Math.round(Number(document.file_size) / 1024))} KB`} · {new Date(document.created_at).toLocaleDateString("id-ID")}
           </p>
           {document.description && <p className="mt-0.5 truncate text-2xs text-text-secondary">{document.description}</p>}
         </div>
