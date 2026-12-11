@@ -655,6 +655,8 @@ export function HrRecapDashboard() {
   const [allEmployees, setAllEmployees] = useState<Array<{ id: string; name: string; number: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [detailEmployee, setDetailEmployee] = useState<{ id: string; employee_name: string; employee_number: string } | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -692,6 +694,10 @@ export function HrRecapDashboard() {
     );
   }, [data, search]);
 
+  const maxPage = Math.max(1, Math.ceil(visibleRows.length / pageSize));
+  const safePage = Math.min(page, maxPage);
+  const pageRows = visibleRows.slice((safePage - 1) * pageSize, safePage * pageSize);
+
   const hasFilters = Boolean(employeeId || month || fromDate || toDate || search);
   const reset = () => {
     setEmployeeId("");
@@ -699,6 +705,7 @@ export function HrRecapDashboard() {
     setFromDate("");
     setToDate("");
     setSearch("");
+    setPage(1);
   };
 
   const summary = data?.summary;
@@ -857,7 +864,7 @@ export function HrRecapDashboard() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {visibleRows.map((row) => (
+                {pageRows.map((row) => (
                   <tr key={row.employee_id} className="align-top hover:bg-slate-50/70">
                     <td className="px-3 py-3">
                       <div className="font-semibold text-slate-900">{row.employee_name}</div>
@@ -909,7 +916,7 @@ export function HrRecapDashboard() {
                     </td>
                   </tr>
                 ))}
-                {visibleRows.length === 0 && (
+                {pageRows.length === 0 && (
                   <tr>
                     <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
                       Tidak ada data karyawan untuk filter ini.
@@ -920,6 +927,24 @@ export function HrRecapDashboard() {
             </table>
           </div>
         )}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 text-[11px] text-slate-600">
+          <div className="flex items-center gap-3">
+            <span>Menampilkan {visibleRows.length ? (safePage - 1) * pageSize + 1 : 0}–{Math.min(safePage * pageSize, visibleRows.length)} dari {visibleRows.length}</span>
+            <label className="flex items-center gap-1.5">
+              Baris
+              <select value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }} className="h-8 rounded-lg border border-slate-200 bg-white px-2">
+                <option value={10}>10</option>
+                <option value={25}>25</option>
+                <option value={50}>50</option>
+              </select>
+            </label>
+          </div>
+          <div className="flex items-center gap-1">
+            <button type="button" aria-label="Halaman sebelumnya" disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 disabled:opacity-40"><ChevronLeft size={15} /></button>
+            <span className="min-w-20 text-center">Halaman {safePage} / {maxPage}</span>
+            <button type="button" aria-label="Halaman berikutnya" disabled={safePage >= maxPage} onClick={() => setPage((p) => Math.min(maxPage, p + 1))} className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 disabled:opacity-40"><ChevronRight size={15} /></button>
+          </div>
+        </div>
       </section>
 
       {detailEmployee && <EmployeeOvertimeDetailModal employee={detailEmployee} onClose={() => setDetailEmployee(null)} />}
