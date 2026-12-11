@@ -1164,9 +1164,8 @@ function OvertimeReviewTable({
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const visibleRows = useMemo(() => {
-    const sourceRows = mode === "lead" ? rows.filter((row) => ["SUBMITTED", "VERIFIED_HR_STAFF"].includes(row.status)) : rows;
     const q = query.trim().toLowerCase();
-    return sourceRows.filter((row) => {
+    return rows.filter((row) => {
       const workDate = String(row.work_date).slice(0, 10);
       const employee = employees.find((item) => item.id === row.employee_id);
       const searchText = [row.id, overtimeEmployeeLabel({ employee_name: employee?.employee_name ?? row.employee_name, employee_number: employee?.employee_number ?? row.employee_number }), row.reason, row.project_name, row.project_code].join(" ").toLowerCase();
@@ -1236,7 +1235,7 @@ function OvertimeReviewTable({
                 <td className="whitespace-nowrap px-4 py-3"><div className="font-semibold text-slate-800">{String(row.work_date).slice(0, 10)}</div><div className="mt-1 text-slate-500">{row.start_time || "—"}–{row.end_time || "—"}</div>{duplicateTime&&<span className="mt-1 inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-[9px] font-bold text-amber-800">Jam tumpang tindih</span>}</td>
                 <td className="whitespace-nowrap px-4 py-3 font-semibold text-slate-700">{formatDurationWithMinutes(row.duration_hours, row.start_time, row.end_time)}</td>
                 <td className="whitespace-nowrap px-4 py-3"><div className="text-slate-500">{price ? `${formatIdr(price.rate)}/jam` : "Tarif belum tersedia"}</div><div className="mt-1 font-bold text-[#0876CD]">{price ? formatIdr(price.amount) : "Belum dihitung"}</div></td>
-                <td className="max-w-[300px] px-4 py-3"><div className="line-clamp-2 font-medium text-slate-800">{row.reason || "—"}</div><div className="mt-1 line-clamp-1 text-[10px] text-slate-500">{row.project_id ? `${row.project_code || ""} ${row.project_name || ""}`.trim() : "Proyek tidak tertaut"}</div></td>
+                <td className="max-w-[300px] px-4 py-3"><div className="line-clamp-2 font-medium text-slate-800">{row.reason || "—"}</div><div className="mt-1 line-clamp-1 text-[10px] text-slate-500">{row.project_id ? `${row.project_code || ""} ${row.project_name || ""}`.trim() : "Proyek tidak tertaut"}</div>{row.status === "REJECTED" && row.rejection_reason && <div className="mt-1 text-[10px] text-red-700">Alasan tolak: {row.rejection_reason}</div>}</td>
                 <td className="px-4 py-3">
                   {(() => {
                     const badge = OVERTIME_STATUS_BADGE[row.status] ?? { label: row.status, className: "bg-slate-100 text-slate-700", locked: row.status !== "SUBMITTED" };
