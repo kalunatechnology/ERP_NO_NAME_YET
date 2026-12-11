@@ -580,18 +580,47 @@ export class HrService {
     }
   }
 
-  /** Antrean lembur milik HR Tier 1 yang menunggu keputusan Direktur/Executive. */
+  /** Daftar pengajuan lembur perusahaan untuk Direktur/Executive (untuk persetujuan & pemantauan). */
   static async listHrLeadOvertimesForExecutive(companyId: string) {
     await ensureHrTables();
-    const hrLeadIds = await this.getHrTier1Users(companyId).catch(() => [] as string[]);
-    if (!hrLeadIds.length) return [];
-    const rows = await prisma.hr_overtime_request.findMany({
-      where: { company_id: companyId, user_id: { in: hrLeadIds }, status: { in: ['SUBMITTED', 'VERIFIED_HR_STAFF'] } },
-      orderBy: { work_date: 'desc' }, take: 100,
+    const [hrLeadIds, rows] = await Promise.all([
+      this.getHrTier1Users(companyId).catch(() => [] as string[]),
+      prisma.hr_overtime_request.findMany({
+        where: { company_id: companyId },
+        orderBy: [{ work_date: 'desc' }, { created_at: 'desc' }],
+        take: 300,
+      }),
+    ]);
+    if (!rows.length) return [];
+    const hrLeadSet = new Set(hrLeadIds);
+    const employeeIds = [...new Set(rows.map((row) => row.employee_id))];
+    const userIds = [...new Set(rows.map((row) => row.user_id))];
+    const projectIds = [...new Set(rows.map((row) => row.project_id).filter((id): id is string => Boolean(id)))];
+
+    const [employees, users, projects] = await Promise.all([
+      prisma.master_employee.findMany({ where: { id: { in: employeeIds } }, select: { id: true, employee_name: true, employee_number: true } }),
+      prisma.iam_user.findMany({ where: { id: { in: userIds } }, select: { id: true, full_name: true, email: true } }),
+      projectIds.length
+        ? prisma.project_project.findMany({ where: { company_id: companyId, id: { in: projectIds } }, select: { id: true, project_code: true, project_name: true } })
+        : Promise.resolve([]),
+    ]);
+
+    const empById = new Map(employees.map((emp) => [emp.id, emp]));
+    const userById = new Map(users.map((user) => [user.id, user.full_name || user.email]));
+    const projectById = new Map(projects.map((p) => [p.id, p]));
+
+    return rows.map((row) => {
+      const emp = empById.get(row.employee_id);
+      const proj = row.project_id ? projectById.get(row.project_id) : null;
+      return {
+        ...row,
+        employee_name: emp?.employee_name || userById.get(row.user_id) || 'Karyawan',
+        employee_number: emp?.employee_number || '',
+        project_code: proj?.project_code ?? null,
+        project_name: proj?.project_name ?? null,
+        is_hr_lead: hrLeadSet.has(row.user_id),
+      };
     });
-    const users = await prisma.iam_user.findMany({ where: { id: { in: rows.map((row) => row.user_id) } }, select: { id: true, full_name: true, email: true } });
-    const nameById = new Map(users.map((user) => [user.id, user.full_name || user.email]));
-    return rows.map((row) => ({ ...row, employee_name: nameById.get(row.user_id) ?? 'HR Tier 1' }));
   }
 
   /** Rincian lembur satu karyawan (per tanggal) untuk rekap & audit payroll. */

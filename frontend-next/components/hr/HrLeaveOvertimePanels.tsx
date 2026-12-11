@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Plus, Trash2, X } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Lock, Plus, Search, Trash2, X } from "lucide-react";
 import toast from "react-hot-toast";
 import api from "@/lib/api/axios";
+import { useAuth } from "@/contexts/AuthContext";
 
 const rupiah = (value: number | string | null | undefined) =>
   new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(Number(value ?? 0));
@@ -277,45 +278,116 @@ export function LeavePolicyPanel({ hrTier }: { hrTier: number }) {
 }
 
 // ---------------------------------------------------------------------------
-// Kotak persetujuan Direktur untuk lembur HR Tier 1
+// Daftar Persetujuan & Pengajuan Lembur untuk Direktur / Executive
 // ---------------------------------------------------------------------------
 
 interface HrLeadOvertime {
   id: string;
+  user_id?: string;
+  employee_id?: string;
   employee_name: string;
+  employee_number?: string;
   work_date: string;
   start_time: string;
   end_time: string;
   duration_hours: number | string;
+  overtime_rate?: number | string;
+  overtime_amount?: number | string;
   reason: string;
   status: string;
+  rejection_reason?: string | null;
+  project_code?: string | null;
+  project_name?: string | null;
+  is_hr_lead?: boolean;
 }
 
 export function HrLeadOvertimeInbox() {
+  const { user } = useAuth();
   const [rows, setRows] = useState<HrLeadOvertime[]>([]);
+  const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
   const [allowed, setAllowed] = useState(true);
 
+  const [query, setQuery] = useState("");
+  const [employeeFilter, setEmployeeFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [monthFilter, setMonthFilter] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
   const load = useCallback(async () => {
+    setLoading(true);
     try {
       const response = await api.get("/api/v1/requests/hr-lead/overtimes");
       setRows(Array.isArray(response.data) ? response.data : []);
     } catch {
-      setAllowed(false); // bukan Direktur/Executive: kotak disembunyikan
+      setAllowed(false); // bukan Direktur/Executive: panel disembunyikan
+    } finally {
+      setLoading(false);
     }
   }, []);
   useEffect(() => { void load(); }, [load]);
 
+  const employeeOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const row of rows) {
+      const key = row.employee_id || row.user_id || row.employee_name;
+      if (key && !map.has(key)) {
+        map.set(key, row.employee_number ? `${row.employee_name} (${row.employee_number})` : row.employee_name);
+      }
+    }
+    return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
+  }, [rows]);
+
+  const pendingCount = useMemo(
+    () => rows.filter((r) => ["SUBMITTED", "VERIFIED_HR_STAFF"].includes(r.status)).length,
+    [rows],
+  );
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return rows.filter((row) => {
+      const workDate = String(row.work_date).slice(0, 10);
+      const empKey = row.employee_id || row.user_id || row.employee_name;
+      if (employeeFilter && empKey !== employeeFilter) return false;
+      if (statusFilter === "PENDING" && !["SUBMITTED", "VERIFIED_HR_STAFF"].includes(row.status)) return false;
+      if (statusFilter !== "ALL" && statusFilter !== "PENDING" && row.status !== statusFilter) return false;
+      if (monthFilter && !workDate.startsWith(monthFilter)) return false;
+      if (fromDate && workDate < fromDate) return false;
+      if (toDate && workDate > toDate) return false;
+      if (q) {
+        const hay = [row.employee_name, row.employee_number, row.reason, row.project_code, row.project_name].join(" ").toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [rows, query, employeeFilter, statusFilter, monthFilter, fromDate, toDate]);
+
+  const maxPage = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, maxPage);
+  const pageRows = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  const hasFilters = Boolean(query || employeeFilter || statusFilter !== "ALL" || monthFilter || fromDate || toDate);
+  const resetFilters = () => {
+    setQuery(""); setEmployeeFilter(""); setStatusFilter("ALL"); setMonthFilter(""); setFromDate(""); setToDate(""); setPage(1);
+  };
+
   async function decide(row: HrLeadOvertime, decision: "APPROVE" | "REJECT") {
-    let reason = "";
-    if (decision === "REJECT") {
-      reason = window.prompt("Alasan penolakan lembur (wajib):")?.trim() ?? "";
-      if (!reason) return;
-    } else if (!window.confirm(`Setujui lembur ${row.employee_name} (${row.duration_hours} jam)?`)) return;
+    const reason = decision === "REJECT" ? rejectReason.trim() : "";
+    if (decision === "REJECT" && !reason) {
+      toast.error("Alasan penolakan lembur wajib diisi.");
+      return;
+    }
     setBusyId(row.id);
     try {
       await api.post(`/api/v1/requests/hr-lead/overtimes/${row.id}/decision`, { decision, reason });
       toast.success(decision === "APPROVE" ? "Lembur disetujui." : "Lembur ditolak.");
+      setRejectingId(null);
+      setRejectReason("");
       await load();
     } catch (err: unknown) {
       toast.error(errorMessage(err, "Gagal memproses keputusan lembur."));
@@ -324,24 +396,190 @@ export function HrLeadOvertimeInbox() {
     }
   }
 
-  if (!allowed || rows.length === 0) return null;
+  if (!allowed) return null;
   return (
-    <section className="mb-4 rounded-2xl border border-amber-200 bg-amber-50/60 p-4" aria-label="Lembur HR menunggu persetujuan Direktur">
-      <h3 className="text-sm font-bold text-amber-900">Lembur HR menunggu persetujuan Direktur/Executive</h3>
-      <p className="mb-3 text-xs text-amber-800">HR tidak dapat menyetujui lemburnya sendiri, sehingga keputusan ada pada Anda.</p>
-      <div className="space-y-2">
-        {rows.map((row) => (
-          <div key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-100 bg-white p-3 text-xs">
-            <div>
-              <div className="font-semibold text-slate-900">{row.employee_name} · {formatDate(row.work_date)} · {row.start_time}–{row.end_time} ({row.duration_hours} jam)</div>
-              <div className="mt-0.5 text-slate-600">{row.reason}</div>
-            </div>
-            <div className="flex gap-2">
-              <button type="button" disabled={busyId === row.id} onClick={() => void decide(row, "REJECT")} className="h-8 rounded-lg border border-red-200 px-3 font-bold text-red-700 disabled:opacity-50">Tolak</button>
-              <button type="button" disabled={busyId === row.id} onClick={() => void decide(row, "APPROVE")} className="h-8 rounded-lg bg-emerald-600 px-3 font-bold text-white disabled:opacity-50">Setujui</button>
-            </div>
-          </div>
-        ))}
+    <section className="mb-5 overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-2xs" aria-label="Daftar persetujuan lembur Direktur">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+        <div>
+          <h3 className="text-sm font-bold text-[#163D64]">Daftar Persetujuan &amp; Pengajuan Lembur (Direktur / Executive)</h3>
+          <p className="mt-0.5 text-[11px] text-slate-500">
+            Seluruh pengajuan lembur perusahaan (termasuk pengajuan HR Tier 1) dapat ditinjau dan disetujui langsung oleh Direktur.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {pendingCount > 0 && (
+            <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-800">
+              {pendingCount} menunggu keputusan
+            </span>
+          )}
+          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">{filtered.length} data</span>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-end gap-2 border-b border-slate-100 bg-[#F8FAFC] p-3 text-xs">
+        <label className="relative flex min-w-[180px] flex-1 flex-col gap-1 sm:max-w-[240px]">
+          <span className="text-[10px] font-semibold text-slate-500">Cari</span>
+          <Search size={14} className="pointer-events-none absolute left-3 top-[29px] text-slate-400" />
+          <input value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} placeholder="Karyawan, alasan, proyek…" className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 outline-none focus:border-[#0876CD]" />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-[10px] font-semibold text-slate-500">Karyawan</span>
+          <select value={employeeFilter} onChange={(e) => { setEmployeeFilter(e.target.value); setPage(1); }} className="h-9 min-w-[160px] rounded-lg border border-slate-200 bg-white px-2.5">
+            <option value="">Semua karyawan</option>
+            {employeeOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-[10px] font-semibold text-slate-500">Status</span>
+          <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} className="h-9 min-w-[155px] rounded-lg border border-slate-200 bg-white px-2.5">
+            <option value="ALL">Semua status</option>
+            <option value="PENDING">Menunggu Keputusan</option>
+            <option value="SUBMITTED">Belum Diverifikasi</option>
+            <option value="VERIFIED_HR_STAFF">Terverifikasi HR</option>
+            <option value="APPROVED">Disetujui</option>
+            <option value="REJECTED">Ditolak</option>
+            <option value="PAID">Sudah Dibayar</option>
+          </select>
+        </label>
+        <label className="relative flex flex-col gap-1">
+          <span className="text-[10px] font-semibold text-slate-500">Bulan kerja</span>
+          <CalendarDays size={14} className="pointer-events-none absolute left-2.5 top-[29px] text-slate-400" />
+          <input type="month" value={monthFilter} onChange={(e) => { setMonthFilter(e.target.value); setPage(1); }} className="h-9 w-36 rounded-lg border border-slate-200 bg-white pl-8 pr-2" />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-[10px] font-semibold text-slate-500">Dari tanggal</span>
+          <input type="date" value={fromDate} onChange={(e) => { setFromDate(e.target.value); setPage(1); }} className="h-9 w-36 rounded-lg border border-slate-200 bg-white px-2" />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-[10px] font-semibold text-slate-500">Sampai tanggal</span>
+          <input type="date" value={toDate} onChange={(e) => { setToDate(e.target.value); setPage(1); }} className="h-9 w-36 rounded-lg border border-slate-200 bg-white px-2" />
+        </label>
+        {hasFilters && (
+          <button type="button" onClick={resetFilters} className="h-9 rounded-lg border border-slate-200 bg-white px-3 font-semibold text-slate-600 hover:bg-slate-100">
+            Reset
+          </button>
+        )}
+      </div>
+
+      {loading ? (
+        <div className="p-10 text-center text-xs text-slate-500">Memuat daftar lembur…</div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-left text-xs">
+            <thead className="bg-[#F8FAFC] text-[10px] uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-3 py-3">Karyawan</th>
+                <th className="px-3 py-3">Tanggal &amp; Jam</th>
+                <th className="px-3 py-3">Durasi</th>
+                <th className="px-3 py-3">Tarif / Estimasi</th>
+                <th className="px-3 py-3">Alasan &amp; Proyek</th>
+                <th className="px-3 py-3">Status</th>
+                <th className="px-3 py-3 text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {pageRows.map((row) => {
+                const status = OVERTIME_STATUS_LABEL[row.status] ?? { label: row.status, className: "bg-slate-100 text-slate-700" };
+                const canDecide = ["SUBMITTED", "VERIFIED_HR_STAFF"].includes(row.status) && row.user_id !== user?.id;
+                const isLocked = !["SUBMITTED", "VERIFIED_HR_STAFF"].includes(row.status);
+                return (
+                  <tr key={row.id} className="align-top hover:bg-slate-50/70">
+                    <td className="px-3 py-3">
+                      <div className="font-semibold text-slate-900">{row.employee_name}</div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                        {row.employee_number && <span className="font-mono text-[10px] text-slate-400">{row.employee_number}</span>}
+                        {row.is_hr_lead && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800">HR Tier 1</span>}
+                      </div>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-3">
+                      <div className="font-semibold text-slate-800">{formatDate(row.work_date)}</div>
+                      <div className="mt-0.5 text-slate-500">{row.start_time} – {row.end_time}</div>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-3 font-semibold text-slate-700">{row.duration_hours} jam</td>
+                    <td className="whitespace-nowrap px-3 py-3">
+                      <div className="text-slate-500">{Number(row.overtime_rate ?? 0) > 0 ? `${rupiah(row.overtime_rate)}/jam` : "—"}</div>
+                      <div className="mt-0.5 font-bold text-[#0876CD]">{Number(row.overtime_amount ?? 0) > 0 ? rupiah(row.overtime_amount) : "—"}</div>
+                    </td>
+                    <td className="min-w-[180px] max-w-[280px] px-3 py-3">
+                      <div className="text-slate-800">{row.reason || "—"}</div>
+                      <div className="mt-0.5 text-[10px] text-slate-500">
+                        {row.project_code || row.project_name ? `${row.project_code ?? ""} ${row.project_name ?? ""}`.trim() : "Proyek tidak tertaut"}
+                      </div>
+                      {row.status === "REJECTED" && row.rejection_reason && (
+                        <div className="mt-1 text-[10px] text-red-700">Alasan tolak: {row.rejection_reason}</div>
+                      )}
+                    </td>
+                    <td className="px-3 py-3">
+                      <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold ${status.className}`}>
+                        {isLocked && <Lock size={10} />}
+                        {status.label}
+                      </span>
+                    </td>
+                    <td className="px-3 py-3">
+                      <div className="flex flex-wrap justify-end gap-1.5">
+                        {canDecide ? (
+                          rejectingId === row.id ? (
+                            <div className="flex flex-wrap justify-end gap-1.5">
+                              <input
+                                value={rejectReason}
+                                onChange={(e) => setRejectReason(e.target.value)}
+                                placeholder="Alasan penolakan wajib"
+                                aria-label="Alasan penolakan lembur"
+                                className="h-8 min-w-40 rounded-lg border border-red-200 px-2"
+                                disabled={busyId === row.id}
+                              />
+                              <button type="button" disabled={busyId === row.id || !rejectReason.trim()} onClick={() => void decide(row, "REJECT")} className="h-8 rounded-lg bg-red-600 px-2.5 font-bold text-white disabled:opacity-50">
+                                {busyId === row.id ? "…" : "Konfirmasi Tolak"}
+                              </button>
+                              <button type="button" onClick={() => { setRejectingId(null); setRejectReason(""); }} className="h-8 rounded-lg border border-slate-200 px-2">Batal</button>
+                            </div>
+                          ) : (
+                            <>
+                              <button type="button" disabled={busyId === row.id} onClick={() => { setRejectingId(row.id); setRejectReason(""); }} className="h-8 rounded-lg border border-red-200 px-2.5 font-bold text-red-700 hover:bg-red-50 disabled:opacity-50">Tolak</button>
+                              <button type="button" disabled={busyId === row.id} onClick={() => void decide(row, "APPROVE")} className="h-8 rounded-lg bg-emerald-600 px-2.5 font-bold text-white hover:bg-emerald-700 disabled:opacity-50">
+                                {busyId === row.id ? "Menyimpan…" : "ACC Lembur"}
+                              </button>
+                            </>
+                          )
+                        ) : (
+                          <span className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-semibold text-slate-500">
+                            <Lock size={11} /> {row.user_id === user?.id ? "Pengajuan sendiri" : "Selesai"}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+              {pageRows.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
+                    Tidak ada pengajuan lembur yang cocok dengan filter.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 text-[11px] text-slate-600">
+        <div className="flex items-center gap-3">
+          <span>Menampilkan {filtered.length ? (safePage - 1) * pageSize + 1 : 0}–{Math.min(safePage * pageSize, filtered.length)} dari {filtered.length}</span>
+          <label className="flex items-center gap-1.5">
+            Baris
+            <select value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }} className="h-8 rounded-lg border border-slate-200 bg-white px-2">
+              <option value={10}>10</option>
+              <option value={25}>25</option>
+              <option value={50}>50</option>
+            </select>
+          </label>
+        </div>
+        <div className="flex items-center gap-1">
+          <button type="button" aria-label="Halaman sebelumnya" disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 disabled:opacity-40"><ChevronLeft size={15} /></button>
+          <span className="min-w-20 text-center">Halaman {safePage} / {maxPage}</span>
+          <button type="button" aria-label="Halaman berikutnya" disabled={safePage >= maxPage} onClick={() => setPage((p) => Math.min(maxPage, p + 1))} className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 disabled:opacity-40"><ChevronRight size={15} /></button>
+        </div>
       </div>
     </section>
   );
