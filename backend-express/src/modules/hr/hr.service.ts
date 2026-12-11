@@ -192,6 +192,73 @@ export class HrService {
     return { rate, amount: configured ? Math.round(rate * hours * 100) / 100 : 0, configured };
   }
 
+  /** Tier 3: Edit pengajuan lembur milik sendiri sebelum diverifikasi (status masih SUBMITTED). */
+  static async updateMyOvertime(companyId: string, userId: string, overtimeId: string, input: any) {
+    await ensureHrTables();
+    const emp = await this.getMyEmployeeOrThrow(companyId, userId);
+    const existing = await prisma.hr_overtime_request.findFirst({
+      where: { id: overtimeId, company_id: companyId, user_id: userId },
+    });
+    if (!existing) throw new NotFoundError('Pengajuan lembur');
+    if (existing.status !== 'SUBMITTED') {
+      throw new ConflictError('Pengajuan lembur sudah diverifikasi/diproses dan tidak dapat diubah lagi.');
+    }
+
+    const hours = Number(input.duration_hours ?? 0);
+    if (!Number.isFinite(hours) || hours <= 0 || hours > 16) {
+      throw new ValidationError('Durasi lembur harus antara 0.5 hingga 16 jam.');
+    }
+    if (!String(input.reason || '').trim()) {
+      throw new ValidationError('Alasan lembur wajib diisi.');
+    }
+    const workDate = new Date(input.work_date);
+    if (!Number.isFinite(workDate.getTime())) {
+      throw new ValidationError('Tanggal kerja lembur tidak valid.');
+    }
+    const startTime = String(input.start_time || '').trim();
+    const endTime = String(input.end_time || '').trim();
+    const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+    if (!timePattern.test(startTime) || !timePattern.test(endTime) || endTime <= startTime) {
+      throw new ValidationError('Jam mulai dan selesai lembur wajib valid, dan jam selesai harus setelah jam mulai.');
+    }
+    const duplicate = await prisma.hr_overtime_request.findFirst({
+      where: {
+        id: { not: overtimeId },
+        company_id: companyId,
+        user_id: userId,
+        work_date: workDate,
+        start_time: startTime,
+        end_time: endTime,
+        status: { not: 'REJECTED' },
+      },
+      select: { id: true, status: true },
+    });
+    if (duplicate) {
+      throw new ConflictError(`Pengajuan lembur untuk tanggal dan jam tersebut sudah ada (${duplicate.status}).`);
+    }
+
+    const { rate } = await this.resolveOvertimeHourlyRate(companyId, emp);
+    const amount = Math.round(rate * hours * 100) / 100;
+    const updated = await prisma.hr_overtime_request.updateMany({
+      where: { id: overtimeId, company_id: companyId, user_id: userId, status: 'SUBMITTED' },
+      data: {
+        work_date: workDate,
+        start_time: startTime,
+        end_time: endTime,
+        duration_hours: hours,
+        overtime_rate: rate,
+        overtime_amount: amount,
+        reason: String(input.reason).trim(),
+        evidence_url: input.evidence_url !== undefined ? (input.evidence_url ?? null) : existing.evidence_url,
+        updated_at: new Date(),
+      },
+    });
+    if (updated.count !== 1) {
+      throw new ConflictError('Pengajuan lembur sudah diverifikasi/diproses dan tidak dapat diubah lagi.');
+    }
+    return prisma.hr_overtime_request.findUnique({ where: { id: overtimeId } });
+  }
+
   /** Tier 3: Pengajuan lembur oleh staff. */
   static async submitOvertime(companyId: string, tenantId: string | null, userId: string, input: any) {
     await ensureHrTables();

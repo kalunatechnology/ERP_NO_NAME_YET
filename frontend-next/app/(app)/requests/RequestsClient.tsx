@@ -2,7 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowRight, AtSign, Bold, Calendar, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Clock3, Coffee, Briefcase, Eye, FileDown, FileSpreadsheet, FileText, Filter, Italic, Link2, List, LayoutGrid, MapPin, Pencil, Plus, Repeat, Save, Search, Send, ShieldCheck, Strikethrough, Trash2, UserCircle2, Video, X, ClipboardList } from "lucide-react";
+import { ArrowLeft, ArrowRight, AtSign, Bold, Calendar, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Clock3, Coffee, Briefcase, Eye, FileDown, FileSpreadsheet, FileText, Filter, Italic, Link2, List, LayoutGrid, Lock, MapPin, Pencil, Plus, Repeat, Save, Search, Send, ShieldCheck, Strikethrough, Trash2, UserCircle2, Video, X, ClipboardList } from "lucide-react";
 import toast from "react-hot-toast";
 import { MeetingDetail, MeetingRequestSummary, MyLeavePolicy, NonMeetingRequest, requestApi } from "@/lib/api/request.api";
 import { useAuth } from "@/contexts/AuthContext";
@@ -89,6 +89,7 @@ export default function RequestsClient(){
   const [savedMinutes,setSavedMinutes]=useState(initialMinutes);
   const [personInCharge,setPersonInCharge]=useState("");
   const [requestModalOpen,setRequestModalOpen]=useState(false);
+  const [editingLeave,setEditingLeave]=useState<NonMeetingRequest|null>(null);
   const [searchQuery,setSearchQuery]=useState("");
   const [statusFilter,setStatusFilter]=useState<'ALL'|'DRAFT'|'SCHEDULED'|'COMPLETED'>('ALL');
   const [typeFilter,setTypeFilter]=useState<'ALL'|'RECURRING'|'NON_RECURRING'>('ALL');
@@ -714,9 +715,28 @@ export default function RequestsClient(){
                       <td className="max-w-[360px] px-4 py-3"><div className="font-semibold text-slate-900">{req.requester_user?.name || 'Karyawan'} · {req.title}</div><p className="mt-1 whitespace-normal text-slate-600">{req.description || 'Tanpa deskripsi'}</p>{isLeave&&req.attachment_url&&<RequestAttachmentPreview attachmentUrl={req.attachment_url} forHr={hrTier<=2}/>}</td>
                       <td className="whitespace-nowrap px-4 py-3 text-slate-700">{isLeave&&req.start_at&&req.end_at?<><div className="font-semibold">{displayDateOnly(req.start_at)}</div><div className="mt-1 text-slate-500">s/d {displayDateOnly(req.end_at)}</div></>:<span className="text-slate-400">—</span>}</td>
                       <td className="whitespace-nowrap px-4 py-3 text-slate-600">{req.created_at?new Date(req.created_at).toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'}):'—'}</td>
-                      <td className="px-4 py-3"><span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold ${cancellationPending?'bg-amber-50 text-amber-800':approved?'bg-emerald-50 text-emerald-800':req.status==='REJECTED'?'bg-red-50 text-red-700':awaitingHr&&hrTier===1?'bg-amber-50 text-amber-800':'bg-slate-100 text-slate-700'}`}>{cancellationPending?'MENUNGGU ACC PEMBATALAN':req.status==='PENDING_HR'||(awaitingHr&&hrTier===1)?'MENUNGGU HR':req.status==='APPROVED'?'DISETUJUI':req.status==='REJECTED'?'DITOLAK':req.status}</span></td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-col items-start gap-1">
+                          <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold ${cancellationPending?'bg-amber-50 text-amber-800':approved?'bg-emerald-50 text-emerald-800':req.status==='REJECTED'?'bg-red-50 text-red-700':awaitingHr?'bg-amber-50 text-amber-800':'bg-slate-100 text-slate-700'}`}>
+                            {isLeave && !awaitingHr && <Lock size={10} />}
+                            {cancellationPending?'MENUNGGU ACC PEMBATALAN':awaitingHr?'BELUM DIVERIFIKASI':req.status==='APPROVED'?'DISETUJUI':req.status==='REJECTED'?'DITOLAK':req.status}
+                          </span>
+                          {isLeave && req.created_by_id === user?.id && (
+                            awaitingHr
+                              ? <span className="text-[10px] font-semibold text-[#0876CD]">Masih bisa diedit</span>
+                              : <span className="inline-flex items-center gap-1 text-[10px] text-slate-500"><Lock size={9}/>Terkunci (sudah diproses)</span>
+                          )}
+                        </div>
+                      </td>
                       <td className="whitespace-nowrap px-4 py-3 text-slate-600">{req.assignee_user?.name||'—'}</td>
                       <td className="px-4 py-3"><div className="flex min-w-[190px] flex-wrap justify-end gap-1.5">
+                        {isLeave && req.created_by_id === user?.id && (
+                          awaitingHr ? (
+                            <button type="button" onClick={()=>setEditingLeave(req)} className="inline-flex h-8 items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 font-semibold text-[#0876CD] hover:bg-sky-100"><Pencil size={13}/>Edit</button>
+                          ) : (
+                            <span title="Pengajuan cuti sudah diverifikasi/diproses dan tidak dapat diubah" className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-semibold text-slate-500"><Lock size={12}/>Terkunci</span>
+                          )
+                        )}
                         {(hrTier===1||isExecutive)&&awaitingHr&&req.created_by_id!==user?.id&&<>
                           {rejectingLeaveId===req.id?<div className="flex w-full flex-wrap justify-end gap-1.5"><input value={leaveRejectionRemarks} onChange={(event)=>setLeaveRejectionRemarks(event.target.value)} placeholder="Alasan penolakan wajib" aria-label="Alasan penolakan cuti" className="h-8 min-w-40 flex-1 rounded-lg border border-red-200 px-2" disabled={leaveDecisionBusyId===req.id}/><button type="button" onClick={()=>void decideLeaveRequest(req,'REJECT')} disabled={leaveDecisionBusyId===req.id||!leaveRejectionRemarks.trim()} className="h-8 rounded-lg bg-red-600 px-2.5 font-bold text-white disabled:opacity-50">{leaveDecisionBusyId===req.id?'…':'Konfirmasi Tolak'}</button><button type="button" onClick={()=>{setRejectingLeaveId(null);setLeaveRejectionRemarks('');}} className="h-8 rounded-lg border border-slate-200 px-2">Batal</button></div>:<><button type="button" onClick={()=>{setRejectingLeaveId(req.id);setLeaveRejectionRemarks('');}} className="h-8 rounded-lg border border-red-200 px-2.5 font-bold text-red-700">Tolak</button><button type="button" onClick={()=>void decideLeaveRequest(req,'APPROVE')} disabled={leaveDecisionBusyId===req.id} className="h-8 rounded-lg bg-emerald-600 px-2.5 font-bold text-white disabled:opacity-50">{leaveDecisionBusyId===req.id?'Menyimpan…':'ACC Cuti'}</button></>}
                         </>}
@@ -750,6 +770,7 @@ export default function RequestsClient(){
 
       {createOpen && <CreateRequestModal form={createForm} setForm={setCreateForm} members={members} busy={busy} onClose={() => setCreateOpen(false)} onSubmit={submitMeeting} />}
       {requestModalOpen && <NewNonMeetingRequestModal members={members} busy={busy} onClose={() => setRequestModalOpen(false)} onSuccess={() => { setRequestModalOpen(false); void load(); }} />}
+      {editingLeave && <EditLeaveModal request={editingLeave} onClose={() => setEditingLeave(null)} onSuccess={() => { setEditingLeave(null); void load(); }} />}
       {selected && !notesOpen && !editingMeeting && <MeetingDetailModal detail={selected} members={members} personInCharge={personInCharge} setPersonInCharge={setPersonInCharge} busy={busy} onClose={() => setSelected(null)} onReassign={reassign} onNotes={date => void openNotes(date)} onPublishMeeting={() => void publishMeeting(selected.id)} canDeleteMeeting={canDeleteMeeting} canEditMeeting={canDeleteMeeting} onEditMeeting={() => setEditingMeeting(selected)} onDeleteMeeting={() => void deleteMeeting(selected.id)} />}
       {editingMeeting && <EditMeetingModal detail={editingMeeting} busy={busy} onClose={() => setEditingMeeting(null)} onSaved={(updated) => { setEditingMeeting(null); setSelected(updated); void load(); }} />}
       {selected && notesOpen && <NotesModal detail={selected} members={members} minutes={minutes} setMinutes={setMinutes} busy={busy} onClose={() => {if(busy){toast.error("Tunggu proses simpan selesai sebelum menutup notulensi.");return;}if(hasUnsavedMinutes){toast.error("Simpan draft notulensi terlebih dahulu sebelum menutup.");return;}setNotesOpen(false);}} onSave={saveNotes} />}
@@ -1424,4 +1445,176 @@ function EditMeetingModal({detail,busy,onClose,onSaved}:{detail:MeetingDetail;bu
       </div>
     </form>
   </ModalBackdrop>;
+}
+
+function EditLeaveModal({
+  request,
+  onClose,
+  onSuccess,
+}: {
+  request: NonMeetingRequest;
+  onClose: () => void;
+  onSuccess: () => void;
+}) {
+  const cleanTitle = request.title.replace(/^\[[^\]]+\]\s*/, "").trim() || request.title;
+  const cleanDesc = (request.description ?? "")
+    .replace(/\n*Jenis:\s*[^|\n]+\|\s*\d{4}-\d{2}-\d{2}\s*s\/d\s*\d{4}-\d{2}-\d{2}\s*\|\s*\d+\s*hari kerja\s*\|[^\n]*$/i, "")
+    .trim();
+  const matchedTypeName = /^\[([^\]]+)\]/.exec(request.title)?.[1]?.trim().toLowerCase() ?? "";
+
+  const [title, setTitle] = useState(cleanTitle);
+  const [description, setDescription] = useState(cleanDesc);
+  const [startAt, setStartAt] = useState(request.start_at ? String(request.start_at).slice(0, 10) : "");
+  const [endAt, setEndAt] = useState(request.end_at ? String(request.end_at).slice(0, 10) : "");
+  const [leaveTypeCode, setLeaveTypeCode] = useState("");
+  const [leavePolicy, setLeavePolicy] = useState<MyLeavePolicy | null>(null);
+  const [attachmentUrl, setAttachmentUrl] = useState<string | null>(request.attachment_url ?? null);
+  const [uploading, setUploading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    requestApi.getMyLeavePolicy().then((policy) => {
+      if (cancelled) return;
+      setLeavePolicy(policy);
+      const matched = policy.types.find((t) => t.name.toLowerCase() === matchedTypeName);
+      setLeaveTypeCode((prev) => prev || matched?.code || policy.types[0]?.code || "");
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [matchedTypeName]);
+
+  const selectedLeaveType = leavePolicy?.types.find((item) => item.code === leaveTypeCode) ?? null;
+  const leaveWorkingDays = useMemo(() => {
+    if (!startAt || !endAt || endAt < startAt) return 0;
+    let count = 0;
+    const cursor = new Date(`${startAt}T00:00:00Z`);
+    const last = new Date(`${endAt}T00:00:00Z`);
+    while (cursor <= last) {
+      const dow = cursor.getUTCDay();
+      if (dow !== 0 && dow !== 6) count += 1;
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+    }
+    return count;
+  }, [startAt, endAt]);
+
+  const maxAllowedDays = selectedLeaveType?.effective_max_days ?? leavePolicy?.max_consecutive_days ?? null;
+  const leaveOverMax = Boolean(maxAllowedDays && leaveWorkingDays > maxAllowedDays);
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!title.trim() || !startAt || !endAt) {
+      toast.error("Judul, tanggal mulai, dan tanggal selesai cuti wajib diisi.");
+      return;
+    }
+    if (endAt < startAt) {
+      toast.error("Tanggal selesai harus sama dengan atau setelah tanggal mulai.");
+      return;
+    }
+    if (leaveWorkingDays < 1) {
+      toast.error("Rentang tanggal cuti harus memuat minimal 1 hari kerja (Senin–Jumat).");
+      return;
+    }
+    if (leaveOverMax && maxAllowedDays) {
+      toast.error(`Pengajuan ${selectedLeaveType?.name ?? "cuti"} maksimal ${maxAllowedDays} hari kerja berturut-turut.`);
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await requestApi.updateLeaveRequest(request.id, {
+        title: title.trim(),
+        description: description.trim() || undefined,
+        start_at: localDateBoundaryIso(startAt, false),
+        end_at: localDateBoundaryIso(endAt, true),
+        leave_type_code: leaveTypeCode || undefined,
+        attachment_url: attachmentUrl,
+      });
+      toast.success("Pengajuan cuti berhasil diperbarui.");
+      onSuccess();
+    } catch (error: unknown) {
+      toast.error(getUserFacingApiError(error, "Gagal memperbarui pengajuan cuti."));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <ModalBackdrop wide>
+      <form onSubmit={handleSubmit} className="p-6 sm:p-8 space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-lg font-extrabold text-[#163D64]">Edit Pengajuan Cuti #{request.request_number}</h2>
+            <p className="text-xs text-slate-500">Hanya dapat diubah selama status masih <strong>Belum Diverifikasi</strong>.</p>
+          </div>
+          <button type="button" onClick={onClose} className="grid h-9 w-9 place-items-center rounded-full bg-[#F4F6FB] text-[#64748B] hover:bg-[#E7F2FF]">
+            <X size={18} />
+          </button>
+        </div>
+
+        {leavePolicy && (
+          <div className="space-y-2">
+            <label className="block text-xs font-bold text-slate-700">
+              Jenis Cuti / Izin
+              <select
+                value={leaveTypeCode}
+                onChange={(e) => setLeaveTypeCode(e.target.value)}
+                className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-800"
+              >
+                {leavePolicy.types.map((item) => (
+                  <option key={item.code} value={item.code}>
+                    {item.name} {item.deducts_quota ? "— memotong kuota" : "— tidak memotong kuota"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-700">
+              Kuota {leavePolicy.balance.year}: <b>{leavePolicy.balance.quota}</b> hari · terpakai <b>{leavePolicy.balance.used}</b> · menunggu ACC <b>{leavePolicy.balance.pending}</b> · sisa <b>{leavePolicy.balance.remaining}</b> hari
+              {maxAllowedDays && <span className="ml-2">· Maks. berturut-turut: <b>{maxAllowedDays} hari kerja</b></span>}
+            </div>
+          </div>
+        )}
+
+        <Field label="Judul / Keperluan Cuti" required value={title} onChange={setTitle} />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Tanggal Mulai" type="date" required value={startAt} onChange={setStartAt} />
+          <Field label="Tanggal Selesai" type="date" required value={endAt} onChange={setEndAt} />
+        </div>
+        {startAt && endAt && endAt >= startAt && (
+          <div className={`text-xs font-semibold ${leaveOverMax ? "text-red-700" : "text-[#163D64]"}`}>
+            Durasi pengajuan: {leaveWorkingDays} hari kerja {leaveOverMax && maxAllowedDays ? `(melebihi batas maksimal ${maxAllowedDays} hari kerja berturut-turut)` : ""}
+          </div>
+        )}
+        <TextArea label="Keterangan / Alasan" rows={3} value={description} onChange={setDescription} />
+        <label className="block text-xs font-bold text-slate-700">
+          Lampiran Baru (opsional)
+          <input
+            type="file"
+            accept="image/*,.pdf"
+            disabled={uploading}
+            onChange={async (event) => {
+              const file = event.target.files?.[0];
+              if (!file) return;
+              setUploading(true);
+              try {
+                const uploaded = await uploadHrEvidence(file);
+                setAttachmentUrl(uploaded);
+                toast.success("Lampiran baru berhasil diunggah.");
+              } catch (err: unknown) {
+                toast.error(err instanceof Error ? err.message : "Gagal mengunggah lampiran.");
+              } finally {
+                setUploading(false);
+              }
+            }}
+            className="mt-1 block w-full rounded-xl border border-slate-200 p-2 text-xs font-normal"
+          />
+        </label>
+
+        <div className="flex gap-3 pt-2">
+          <button type="button" onClick={onClose} className="flex-1 h-11 rounded-xl border-2 border-[#E2E8F0] font-bold text-[#64748B] hover:bg-[#F4F6FB]">Batal</button>
+          <button type="submit" disabled={submitting || uploading} className="flex-1 h-11 rounded-xl bg-[#0876CD] font-bold text-white hover:bg-[#163D64] disabled:opacity-50">
+            {submitting ? "Menyimpan..." : "Simpan Perubahan"}
+          </button>
+        </div>
+      </form>
+    </ModalBackdrop>
+  );
 }

@@ -16,6 +16,10 @@ import {
   Download,
   UserX,
   Trash2,
+  Lock,
+  Pencil,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import api from "@/lib/api/axios";
@@ -45,6 +49,20 @@ interface OvertimeItem {
   payroll_run_id?: string | null;
 }
 
+interface PayrollRunLine {
+  id: string;
+  employee_id: string;
+  employee_number?: string;
+  employee_name?: string;
+  gross_salary: number | string;
+  allowances?: number | string;
+  overtime_hours?: number | string;
+  overtime_pay: number | string;
+  employee_tax?: number | string;
+  employee_bpjs?: number | string;
+  net_salary: number | string;
+}
+
 interface PayrollRun {
   id: string;
   run_number: string;
@@ -56,6 +74,7 @@ interface PayrollRun {
   deduction_total: number | string;
   net_total: number | string;
   finance_decision_note?: string | null;
+  lines?: PayrollRunLine[];
 }
 
 interface PayslipItem {
@@ -275,7 +294,9 @@ export function HrPayrollTabs({ section, hrTier, financeTier, companyHasFinance 
   const [myPayslips, setMyPayslips] = useState<PayslipItem[]>([]);
   const [companyOvertimes, setCompanyOvertimes] = useState<OvertimeItem[]>([]);
   const [selectedOvertime, setSelectedOvertime] = useState<OvertimeItem | null>(null);
+  const [editingOvertime, setEditingOvertime] = useState<OvertimeItem | null>(null);
   const [overtimeDetailEmployee, setOvertimeDetailEmployee] = useState<{ id: string; employee_name: string; employee_number: string } | null>(null);
+  const [expandedPayrollRunId, setExpandedPayrollRunId] = useState<string | null>(null);
   const [payrollRuns, setPayrollRuns] = useState<PayrollRun[]>([]);
   const [employees, setEmployees] = useState<EmployeeItem[]>([]);
   const [employeeUserOptions, setEmployeeUserOptions] = useState<EmployeeUserOption[]>([]);
@@ -592,10 +613,11 @@ export function HrPayrollTabs({ section, hrTier, financeTier, companyHasFinance 
             </form>
 
             <div className="flex min-h-[620px] flex-col rounded-2xl border border-[#E2E8F0] bg-white overflow-hidden lg:col-span-7">
-              <div className="p-4 border-b border-slate-200 font-bold text-sm text-[#163D64]">
-                Riwayat Lembur Saya ({myOvertimes.length})
+              <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-sm text-[#163D64]">Riwayat Lembur Saya ({myOvertimes.length})</span>
+                <span className="text-[11px] text-slate-500">Pengajuan masih bisa diedit selama status <strong>Belum Diverifikasi</strong>; setelah diverifikasi otomatis terkunci.</span>
               </div>
-              <OvertimeReviewTable rows={myOvertimes} employees={[]} mode="personal" onDetail={setSelectedOvertime} onReload={loadData} />
+              <OvertimeReviewTable rows={myOvertimes} employees={[]} mode="personal" onDetail={setSelectedOvertime} onEdit={setEditingOvertime} onReload={loadData} />
             </div>
           </div>
 
@@ -703,25 +725,41 @@ export function HrPayrollTabs({ section, hrTier, financeTier, companyHasFinance 
               {payrollRuns.length === 0 ? (
                 <div className="p-5 text-center text-slate-500">Belum ada payroll run.</div>
               ) : (
-                payrollRuns.map((run) => (
-                  <div key={run.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <div className="font-mono font-bold text-slate-900">
-                        {run.run_number} <span className="ml-2 rounded bg-blue-50 px-2 py-0.5 text-[10px] text-[#0876CD]">{run.status}</span>
+                payrollRuns.map((run) => {
+                  const isExpanded = expandedPayrollRunId === run.id;
+                  return (
+                  <div key={run.id} className="p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="font-mono font-bold text-slate-900">
+                          {run.run_number} <span className="ml-2 rounded bg-blue-50 px-2 py-0.5 text-[10px] text-[#0876CD]">{run.status}</span>
+                        </div>
+                        <div className="text-slate-600 mt-0.5">
+                          Periode {String(run.period_start).slice(0, 10)} s/d {String(run.period_end).slice(0, 10)} • Gross: {formatIdr(run.gross_total)} • Net: {formatIdr(run.net_total)}
+                        </div>
                       </div>
-                      <div className="text-slate-600 mt-0.5">
-                        Periode {String(run.period_start).slice(0, 10)} s/d {String(run.period_end).slice(0, 10)} • Gross: {formatIdr(run.gross_total)} • Net: {formatIdr(run.net_total)}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedPayrollRunId(isExpanded ? null : run.id)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#163D64] hover:bg-slate-50 cursor-pointer"
+                        >
+                          {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                          Rincian Karyawan &amp; Lembur ({run.lines?.length ?? 0})
+                        </button>
+                        {hrTier === 2 && run.status === "DRAFT" && (
+                          <span className="text-[11px] font-medium text-amber-700">
+                            {companyHasFinance
+                              ? "Menunggu persetujuan & pengiriman ke Finance oleh HR Tier 1"
+                              : "Menunggu verifikasi & konfirmasi gaji oleh HR Tier 1"}
+                          </span>
+                        )}
                       </div>
                     </div>
-                    {hrTier === 2 && run.status === "DRAFT" && (
-                      <span className="text-[11px] font-medium text-amber-700">
-                        {companyHasFinance
-                          ? "Menunggu persetujuan & pengiriman ke Finance oleh HR Tier 1"
-                          : "Menunggu verifikasi & konfirmasi gaji oleh HR Tier 1"}
-                      </span>
-                    )}
+                    {isExpanded && <PayrollRunLinesBreakdown run={run} onInspectOvertime={setOvertimeDetailEmployee} />}
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>
@@ -822,8 +860,11 @@ export function HrPayrollTabs({ section, hrTier, financeTier, companyHasFinance 
                   Belum ada payroll run. Buat draft payroll terlebih dahulu di tab Operasional HR &amp; Draft Payroll.
                 </div>
               ) : (
-                payrollRuns.map((run) => (
-                  <div key={run.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
+                payrollRuns.map((run) => {
+                  const isExpanded = expandedPayrollRunId === run.id;
+                  return (
+                  <div key={run.id} className="p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <div className="font-mono font-bold text-slate-900">
                         {run.run_number} <span className="ml-2 rounded bg-blue-50 px-2 py-0.5 text-[10px] text-[#0876CD]">{run.status}</span>
@@ -836,6 +877,14 @@ export function HrPayrollTabs({ section, hrTier, financeTier, companyHasFinance 
                       )}
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedPayrollRunId(isExpanded ? null : run.id)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#163D64] hover:bg-slate-50 cursor-pointer"
+                      >
+                        {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                        Rincian Karyawan &amp; Lembur ({run.lines?.length ?? 0})
+                      </button>
                       {hrTier === 1 && run.status === "DRAFT" && (
                         <>
                           <button
@@ -962,7 +1011,10 @@ export function HrPayrollTabs({ section, hrTier, financeTier, companyHasFinance 
                       )}
                     </div>
                   </div>
-                ))
+                  {isExpanded && <PayrollRunLinesBreakdown run={run} onInspectOvertime={setOvertimeDetailEmployee} />}
+                  </div>
+                  );
+                })
               )}
             </div>
           </div>
@@ -1044,20 +1096,30 @@ export function HrPayrollTabs({ section, hrTier, financeTier, companyHasFinance 
         </div>
       )}
       {selectedOvertime && <OvertimeDetailModal overtime={selectedOvertime} onClose={() => setSelectedOvertime(null)} />}
+      {editingOvertime && <EditOvertimeModal overtime={editingOvertime} onClose={() => setEditingOvertime(null)} onSaved={async () => { setEditingOvertime(null); await loadData(); }} />}
       {overtimeDetailEmployee && <EmployeeOvertimeDetailModal employee={overtimeDetailEmployee} onClose={() => setOvertimeDetailEmployee(null)} />}
       {(section === "ops" || section === "lead") && hrTier <= 2 && <LeavePolicyPanel hrTier={hrTier} />}
     </div>
   );
 }
 
+const OVERTIME_STATUS_BADGE: Record<string, { label: string; className: string; locked: boolean }> = {
+  SUBMITTED: { label: "Belum diverifikasi · Bisa diedit", className: "bg-amber-50 text-amber-800 border border-amber-200", locked: false },
+  VERIFIED_HR_STAFF: { label: "Terverifikasi HR · Terkunci", className: "bg-sky-50 text-sky-800 border border-sky-200", locked: true },
+  APPROVED: { label: "Disetujui · Terkunci", className: "bg-emerald-50 text-emerald-800 border border-emerald-200", locked: true },
+  REJECTED: { label: "Ditolak · Terkunci", className: "bg-red-50 text-red-700 border border-red-200", locked: true },
+  PAID: { label: "Sudah dibayar · Terkunci", className: "bg-slate-100 text-slate-700 border border-slate-200", locked: true },
+};
+
 function OvertimeReviewTable({
-  rows, employees, defaultRate = 0, mode, onDetail, onReload,
+  rows, employees, defaultRate = 0, mode, onDetail, onEdit, onReload,
 }: {
   rows: OvertimeItem[];
   employees: EmployeeItem[];
   defaultRate?: number;
   mode: "ops" | "lead" | "personal";
   onDetail: (row: OvertimeItem) => void;
+  onEdit?: (row: OvertimeItem) => void;
   onReload: () => Promise<void>;
 }) {
   const [query, setQuery] = useState("");
@@ -1144,9 +1206,26 @@ function OvertimeReviewTable({
                 <td className="whitespace-nowrap px-4 py-3 font-semibold text-slate-700">{row.duration_hours} jam</td>
                 <td className="whitespace-nowrap px-4 py-3"><div className="text-slate-500">{price ? `${formatIdr(price.rate)}/jam` : "Tarif belum tersedia"}</div><div className="mt-1 font-bold text-[#0876CD]">{price ? formatIdr(price.amount) : "Belum dihitung"}</div></td>
                 <td className="max-w-[300px] px-4 py-3"><div className="line-clamp-2 font-medium text-slate-800">{row.reason || "—"}</div><div className="mt-1 line-clamp-1 text-[10px] text-slate-500">{row.project_id ? `${row.project_code || ""} ${row.project_name || ""}`.trim() : "Proyek tidak tertaut"}</div></td>
-                <td className="px-4 py-3"><span className="inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-slate-700">{row.status}</span></td>
+                <td className="px-4 py-3">
+                  {(() => {
+                    const badge = OVERTIME_STATUS_BADGE[row.status] ?? { label: row.status, className: "bg-slate-100 text-slate-700", locked: row.status !== "SUBMITTED" };
+                    return (
+                      <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold ${badge.className}`}>
+                        {badge.locked && <Lock size={10} />}
+                        {badge.label}
+                      </span>
+                    );
+                  })()}
+                </td>
                 <td className="px-4 py-3"><div className="flex min-w-max justify-end gap-1.5">
                   <button type="button" onClick={() => onDetail(row)} className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-2.5 font-semibold text-[#163D64]"><Eye size={13}/>Detail</button>
+                  {mode === "personal" && (
+                    row.status === "SUBMITTED" && onEdit ? (
+                      <button type="button" onClick={() => onEdit(row)} className="inline-flex h-8 items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 font-semibold text-[#0876CD] hover:bg-sky-100"><Pencil size={13}/>Edit</button>
+                    ) : (
+                      <span title="Pengajuan lembur sudah diverifikasi/diproses dan tidak dapat diubah" className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-semibold text-slate-500"><Lock size={12}/>Terkunci</span>
+                    )
+                  )}
                   {mode === "ops" && row.status === "SUBMITTED" && <button type="button" disabled={!price || busyId === row.id} onClick={() => void runAction(row, "verify")} className="h-8 rounded-lg bg-[#0876CD] px-2.5 font-semibold text-white disabled:opacity-50">Verifikasi</button>}
                   {mode !== "personal" && canDecide && <>
                     <button type="button" disabled={!price || busyId === row.id} onClick={() => void runAction(row, "approve")} className="h-8 rounded-lg bg-emerald-600 px-2.5 font-semibold text-white disabled:opacity-50">{busyId === row.id ? "Menyimpan…" : "ACC"}</button>
@@ -1211,4 +1290,196 @@ function OvertimeDetailModal({ overtime, onClose }: { overtime: OvertimeItem; on
 
 function DetailValue({ label, value }: { label: string; value: string }) {
   return <div className="rounded-xl border border-slate-200 p-3"><div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{label}</div><div className="mt-1 text-sm font-semibold text-slate-900">{value}</div></div>;
+}
+
+function PayrollRunLinesBreakdown({
+  run,
+  onInspectOvertime,
+}: {
+  run: PayrollRun;
+  onInspectOvertime: (employee: { id: string; employee_name: string; employee_number: string }) => void;
+}) {
+  const lines = run.lines ?? [];
+  if (lines.length === 0) {
+    return (
+      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-500">
+        Belum ada baris rincian karyawan pada payroll run ini.
+      </div>
+    );
+  }
+  return (
+    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-slate-50/60">
+      <table className="w-full min-w-[780px] border-collapse text-left text-xs">
+        <thead className="bg-slate-100 text-[10px] uppercase tracking-wide text-slate-500">
+          <tr>
+            <th className="px-3 py-2">Karyawan</th>
+            <th className="px-3 py-2 text-right">Gaji Pokok + Tunjangan</th>
+            <th className="px-3 py-2 text-right">Jam Lembur</th>
+            <th className="px-3 py-2 text-right">Upah Lembur</th>
+            <th className="px-3 py-2 text-right">Potongan</th>
+            <th className="px-3 py-2 text-right">Gaji Bersih</th>
+            <th className="px-3 py-2 text-right">Rincian Lembur</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-200 bg-white">
+          {lines.map((line) => {
+            const baseAndAllowance = Number(line.gross_salary ?? 0) + Number(line.allowances ?? 0);
+            const deductions = Number(line.employee_tax ?? 0) + Number(line.employee_bpjs ?? 0);
+            const otHours = Number(line.overtime_hours ?? 0);
+            const otPay = Number(line.overtime_pay ?? 0);
+            return (
+              <tr key={line.id} className="hover:bg-slate-50/70">
+                <td className="px-3 py-2">
+                  <div className="font-semibold text-slate-900">{line.employee_name || line.employee_number || "Karyawan"}</div>
+                  {line.employee_number && <div className="font-mono text-[10px] text-slate-400">{line.employee_number}</div>}
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums">{formatIdr(baseAndAllowance)}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{otHours > 0 ? `${otHours} jam` : "0 jam"}</td>
+                <td className="px-3 py-2 text-right font-semibold tabular-nums text-[#0876CD]">{formatIdr(otPay)}</td>
+                <td className="px-3 py-2 text-right tabular-nums text-slate-600">{formatIdr(deductions)}</td>
+                <td className="px-3 py-2 text-right font-bold tabular-nums text-slate-900">{formatIdr(line.net_salary)}</td>
+                <td className="px-3 py-2 text-right">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onInspectOvertime({
+                        id: line.employee_id,
+                        employee_name: line.employee_name || line.employee_number || "Karyawan",
+                        employee_number: line.employee_number || "",
+                      })
+                    }
+                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 text-[11px] font-semibold text-sky-800 hover:bg-sky-100 cursor-pointer"
+                  >
+                    <Eye size={12} /> Detail Lembur
+                  </button>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function EditOvertimeModal({
+  overtime,
+  onClose,
+  onSaved,
+}: {
+  overtime: OvertimeItem;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [workDate, setWorkDate] = useState(String(overtime.work_date).slice(0, 10));
+  const [startTime, setStartTime] = useState(overtime.start_time || "17:00");
+  const [endTime, setEndTime] = useState(overtime.end_time || "20:00");
+  const [reason, setReason] = useState(overtime.reason || "");
+  const [evidenceUrl, setEvidenceUrl] = useState(overtime.evidence_url || "");
+  const [uploading, setUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const durationHours = useMemo(() => {
+    const [sh, sm] = startTime.split(":").map(Number);
+    const [eh, em] = endTime.split(":").map(Number);
+    if ([sh, sm, eh, em].some((n) => !Number.isFinite(n))) return 0;
+    const diff = ((eh * 60 + em) - (sh * 60 + sm)) / 60;
+    return diff > 0 ? Math.round(diff * 100) / 100 : 0;
+  }, [startTime, endTime]);
+
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (durationHours <= 0 || durationHours > 16) {
+      toast.error("Durasi lembur harus antara 0.5 hingga 16 jam.");
+      return;
+    }
+    if (!reason.trim()) {
+      toast.error("Alasan lembur wajib diisi.");
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.put(`/api/v1/hr/overtimes/my/${overtime.id}`, {
+        work_date: workDate,
+        start_time: startTime,
+        end_time: endTime,
+        duration_hours: durationHours,
+        reason: reason.trim(),
+        evidence_url: evidenceUrl.trim() || null,
+      });
+      toast.success("Pengajuan lembur berhasil diperbarui.");
+      await onSaved();
+    } catch (err: unknown) {
+      toast.error(getApiErrorDetail(err, "Gagal memperbarui pengajuan lembur."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-950/55 p-3 sm:p-6" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <form onSubmit={(event) => void handleSubmit(event)} role="dialog" aria-modal="true" aria-labelledby="edit-overtime-title" className="w-full max-w-lg rounded-2xl bg-white shadow-2xl overflow-hidden">
+        <header className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+          <div>
+            <h2 id="edit-overtime-title" className="text-base font-bold text-[#163D64]">Edit Pengajuan Lembur</h2>
+            <p className="text-xs text-slate-500">Hanya dapat diubah selama status masih <strong>Belum Diverifikasi</strong>.</p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Tutup edit lembur" className="rounded-full p-2 text-slate-500 hover:bg-slate-100"><X size={18} /></button>
+        </header>
+        <div className="space-y-3 p-5 text-xs">
+          <div className="grid grid-cols-3 gap-2">
+            <label className="flex flex-col gap-1">
+              <span className="font-semibold text-slate-700">Tanggal</span>
+              <input type="date" required value={workDate} onChange={(e) => setWorkDate(e.target.value)} className="h-9 rounded-lg border border-slate-200 px-2" />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="font-semibold text-slate-700">Mulai</span>
+              <input type="time" required value={startTime} onChange={(e) => setStartTime(e.target.value)} className="h-9 rounded-lg border border-slate-200 px-2" />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="font-semibold text-slate-700">Selesai</span>
+              <input type="time" required value={endTime} onChange={(e) => setEndTime(e.target.value)} className="h-9 rounded-lg border border-slate-200 px-2" />
+            </label>
+          </div>
+          <div className="rounded-lg bg-slate-50 px-3 py-2 text-slate-700">
+            Durasi terhitung: <strong>{durationHours} jam</strong>
+          </div>
+          <label className="flex flex-col gap-1">
+            <span className="font-semibold text-slate-700">Alasan / Pekerjaan Lembur</span>
+            <textarea required rows={3} value={reason} onChange={(e) => setReason(e.target.value)} className="rounded-lg border border-slate-200 p-2" />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="font-semibold text-slate-700">Foto Bukti Baru (opsional)</span>
+            <input
+              type="file"
+              accept="image/*"
+              disabled={uploading}
+              onChange={async (event) => {
+                const file = event.target.files?.[0];
+                if (!file) return;
+                setUploading(true);
+                try {
+                  const uploaded = await uploadHrEvidence(file);
+                  setEvidenceUrl(uploaded);
+                  toast.success("Foto bukti baru berhasil diunggah.");
+                } catch (err: unknown) {
+                  toast.error(err instanceof Error ? err.message : "Gagal mengunggah foto bukti.");
+                } finally {
+                  setUploading(false);
+                }
+              }}
+              className="rounded-lg border border-slate-200 p-1.5"
+            />
+            {evidenceUrl && <span className="text-[11px] text-emerald-700">Bukti terlampir siap disimpan.</span>}
+          </label>
+        </div>
+        <footer className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3">
+          <button type="button" onClick={onClose} className="h-9 rounded-lg border border-slate-200 px-4 text-xs font-semibold text-slate-700">Batal</button>
+          <button type="submit" disabled={saving || uploading} className="h-9 rounded-lg bg-[#0876CD] px-4 text-xs font-semibold text-white disabled:opacity-50">
+            {saving ? "Menyimpan…" : "Simpan Perubahan"}
+          </button>
+        </footer>
+      </form>
+    </div>
+  );
 }

@@ -50,6 +50,15 @@ hrRouter.post('/overtimes/my', async (req, res, next) => {
   }
 });
 
+hrRouter.put('/overtimes/my/:id', async (req, res, next) => {
+  try {
+    const data = await HrService.updateMyOvertime(req.companyId!, req.user!.id, req.params.id, req.body);
+    res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
 hrRouter.get('/overtimes/my/rate', async (req, res, next) => {
   try {
     const data = await HrService.getMyOvertimePricing(req.companyId!, req.user!.id);

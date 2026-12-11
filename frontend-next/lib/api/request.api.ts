@@ -150,6 +150,8 @@ export const requestApi = {
   },
   createNonMeetingRequest: async (payload: CreateNonMeetingInput) =>
     (await api.post("/api/v1/requests", payload)).data,
+  updateLeaveRequest: async (requestId: string, payload: { title: string; description?: string; start_at: string; end_at: string; leave_type_code?: string; attachment_url?: string | null }) =>
+    (await api.put(`/api/v1/requests/${requestId}/leave`, payload)).data,
   decideLeaveRequest: async (requestId: string, decision: 'APPROVE' | 'REJECT', remarks?: string) =>
     (await api.post(`/api/v1/requests/${requestId}/hr-decision`, { decision, remarks })).data,
   getMyLeavePolicy: async (): Promise<MyLeavePolicy> =>

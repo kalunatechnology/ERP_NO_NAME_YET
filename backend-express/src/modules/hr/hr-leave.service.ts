@@ -342,7 +342,13 @@ export async function recordLeaveDetail(
     INSERT INTO "hr_leave_detail" ("request_id", "company_id", "user_id", "leave_type_code", "leave_type_name", "deducts_quota", "start_date", "end_date", "working_days")
     VALUES (${requestId}, ${companyId}, ${userId}, ${validated.type.code}, ${validated.type.name}, ${validated.type.deducts_quota},
             ${validated.start_date}::date, ${validated.end_date}::date, ${validated.working_days})
-    ON CONFLICT ("request_id") DO NOTHING`;
+    ON CONFLICT ("request_id") DO UPDATE SET
+      "leave_type_code" = EXCLUDED."leave_type_code",
+      "leave_type_name" = EXCLUDED."leave_type_name",
+      "deducts_quota" = EXCLUDED."deducts_quota",
+      "start_date" = EXCLUDED."start_date",
+      "end_date" = EXCLUDED."end_date",
+      "working_days" = EXCLUDED."working_days"`;
 }
 
 export async function getLeaveDetailForRequest(requestId: string) {

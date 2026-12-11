@@ -616,6 +616,25 @@ requestRouter.post('/hr-lead/overtimes/:overtimeId/decision', requireExecutive, 
   } catch (err) { next(err); }
 });
 
+requestRouter.put('/:id/leave', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const updated = await RequestService.updateLeaveRequest({
+      requestId: String(req.params.id),
+      companyId: activeCompanyId(req),
+      userId: activeUserId(req),
+      title: req.body?.title,
+      description: req.body?.description,
+      start_at: req.body?.start_at,
+      end_at: req.body?.end_at,
+      leave_type_code: req.body?.leave_type_code,
+      attachment_url: req.body?.attachment_url,
+    });
+    invalidateRequestFeedCache();
+    requestFeedCache.clear();
+    sendSuccess(res, updated);
+  } catch (err) { next(err); }
+});
+
 requestRouter.post('/:id/hr-decision', requireHrTierOrExecutive(1), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const decision = String(req.body?.decision ?? '').toUpperCase();

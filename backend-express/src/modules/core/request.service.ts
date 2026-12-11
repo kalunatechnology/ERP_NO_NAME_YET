@@ -609,6 +609,88 @@ static async createRequest(
   return { ...requestData, ...(createdMeeting ? { meeting_id: createdMeeting.id } : {}) };
 }
 
+  static async updateLeaveRequest(params: {
+    requestId: string;
+    companyId: string;
+    userId: string;
+    title: string;
+    description?: string;
+    start_at: string | Date;
+    end_at: string | Date;
+    leave_type_code?: string;
+    attachment_url?: string | null;
+  }) {
+    const { requestId, companyId, userId } = params;
+    const rawTitle = String(params.title ?? '').trim();
+    if (!rawTitle) throw new ValidationError('Judul pengajuan cuti wajib diisi.');
+
+    const ticket = await prisma.request_ticket.findFirst({
+      where: { id: requestId, company_id: companyId, request_type: 'LEAVE', cancelled_at: null },
+      select: { id: true, request_number: true, requester_user_id: true, status: true, title: true, description: true },
+    });
+    if (!ticket) throw new NotFoundError('Pengajuan cuti');
+    if (ticket.requester_user_id !== userId) {
+      throw new ForbiddenError('Hanya pemohon yang dapat mengubah pengajuan cuti ini.');
+    }
+    if (!['PENDING_HR', 'REGISTERED'].includes(ticket.status)) {
+      throw new ValidationError('Pengajuan cuti sudah diverifikasi/diproses dan tidak dapat diubah lagi.');
+    }
+
+    const meetingStart = new Date(params.start_at);
+    const meetingEnd = new Date(params.end_at);
+    if (Number.isNaN(meetingStart.getTime()) || Number.isNaN(meetingEnd.getTime())) {
+      throw new ValidationError('Tanggal mulai dan selesai cuti wajib diisi dengan format valid.');
+    }
+
+    const validatedLeave = await validateLeaveRequest(
+      companyId,
+      userId,
+      { leave_type_code: params.leave_type_code, start_at: meetingStart, end_at: meetingEnd },
+      ticket.id,
+    );
+
+    const cleanTitle = rawTitle.replace(/^\[[^\]]+\]\s*/, '').trim() || rawTitle;
+    const formattedTitle = `[${validatedLeave.type.name}] ${cleanTitle}`;
+    const baseDescription = String(params.description ?? '')
+      .replace(/\n*Jenis:\s*[^|\n]+\|\s*\d{4}-\d{2}-\d{2}\s*s\/d\s*\d{4}-\d{2}-\d{2}\s*\|\s*\d+\s*hari kerja\s*\|[^\n]*$/i, '')
+      .trim();
+    const formattedDescription = `${baseDescription}${baseDescription ? '\n\n' : ''}Jenis: ${validatedLeave.type.name} | ${validatedLeave.start_date} s/d ${validatedLeave.end_date} | ${validatedLeave.working_days} hari kerja | ${validatedLeave.type.deducts_quota ? 'Memotong kuota cuti' : 'Tidak memotong kuota'}`;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const changed = await tx.request_ticket.updateMany({
+        where: { id: ticket.id, company_id: companyId, status: { in: ['PENDING_HR', 'REGISTERED'] }, cancelled_at: null },
+        data: {
+          title: formattedTitle,
+          description: formattedDescription,
+        },
+      });
+      if (changed.count !== 1) {
+        throw new ValidationError('Pengajuan cuti sudah diverifikasi/diproses dan tidak dapat diubah lagi.');
+      }
+      await recordLeaveDetail(tx, { requestId: ticket.id, companyId, userId, validated: validatedLeave });
+      return tx.request_ticket.findUnique({ where: { id: ticket.id } });
+    });
+
+    await AuditService.logDeltaEvent({
+      entity: 'core_internal_request',
+      entityId: ticket.id,
+      action: 'UPDATE_LEAVE_REQUEST',
+      before: { title: ticket.title, description: ticket.description } as any,
+      after: {
+        title: formattedTitle,
+        description: formattedDescription,
+        start_at: meetingStart.toISOString(),
+        end_at: meetingEnd.toISOString(),
+        ...(params.attachment_url !== undefined ? { attachment_url: params.attachment_url || null } : {}),
+      } as any,
+      userId,
+      description: `Perubahan pengajuan cuti ${ticket.request_number}: ${formattedTitle}`,
+      companyId,
+    });
+
+    return updated;
+  }
+
   static async decideLeaveByHr(params: {
     requestId: string;
     decision: 'APPROVE' | 'REJECT';
