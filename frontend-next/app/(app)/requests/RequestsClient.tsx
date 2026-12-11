@@ -61,7 +61,11 @@ export default function RequestsClient(){
   );
   const canDeleteMeeting = userRole === "super_admin" || hrTier <= 2;
   // Direktur/Company Admin memutuskan cuti & lembur milik HR Tier 1 (HR tidak boleh ACC miliknya sendiri).
-  const isExecutive = ["super_admin", "company_admin", "director"].includes(String(userRole ?? "").toLowerCase());
+  const isExecutive =
+    ["super_admin", "company_admin", "executive", "director"].includes(String(userRole ?? "").toLowerCase()) ||
+    ["ROLE-SUPER-ADMIN", "ROLE-COMPANY-ADMIN", "ROLE-DIRECTOR", "SUPER_ADMIN", "COMPANY_ADMIN", "DIRECTOR"].includes(
+      String(user?.active_role_code ?? "").toUpperCase(),
+    );
   const [activeTab,setActiveTab]=useState<'meeting'|'request'|'overtime'|'hr_ops'|'hr_lead'>('meeting');
   const [meetingView, setMeetingView] = useState<'cards' | 'table'>('cards');
   useEffect(() => {
