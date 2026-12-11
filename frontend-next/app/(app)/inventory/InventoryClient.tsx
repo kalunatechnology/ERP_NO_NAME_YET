@@ -32,6 +32,39 @@ import {
 } from "@/lib/api/inventory.api";
 
 type TabKey = "overview" | "transfers" | "reservations" | "assets" | "warehouse" | "files";
+type FileKind = "DOCUMENT" | "IMAGE" | "AUDIO" | "VIDEO" | "LINK" | "OTHER";
+
+const FILE_KIND_META: Record<FileKind, { label: string; badgeClass: string; iconBgClass: string }> = {
+  DOCUMENT: { label: "Dokumen", badgeClass: "bg-blue-50 text-blue-700 border-blue-200", iconBgClass: "bg-blue-50 text-blue-700" },
+  IMAGE: { label: "Gambar", badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200", iconBgClass: "bg-emerald-50 text-emerald-700" },
+  AUDIO: { label: "Audio", badgeClass: "bg-purple-50 text-purple-700 border-purple-200", iconBgClass: "bg-purple-50 text-purple-700" },
+  VIDEO: { label: "Video", badgeClass: "bg-amber-50 text-amber-800 border-amber-200", iconBgClass: "bg-amber-50 text-amber-700" },
+  LINK: { label: "Link", badgeClass: "bg-sky-50 text-sky-700 border-sky-200", iconBgClass: "bg-sky-50 text-sky-700" },
+  OTHER: { label: "Lainnya", badgeClass: "bg-slate-100 text-slate-700 border-slate-200", iconBgClass: "bg-slate-100 text-slate-700" },
+};
+
+function classifyInternalFile(doc: InventoryDocument): FileKind {
+  if (doc.is_link || doc.mime_type === "text/uri-list") return "LINK";
+  const mime = String(doc.mime_type || "").toLowerCase();
+  const ext = String(doc.file_name || "").split(".").pop()?.toLowerCase() ?? "";
+
+  if (mime.startsWith("image/") || ["jpg", "jpeg", "png", "webp", "gif"].includes(ext)) return "IMAGE";
+  if (mime.startsWith("audio/") || ["mp3", "wav", "ogg", "m4a", "aac"].includes(ext)) return "AUDIO";
+  if (mime.startsWith("video/") || ["mp4", "webm", "mov"].includes(ext)) return "VIDEO";
+  if (
+    mime === "application/pdf" ||
+    mime.includes("word") ||
+    mime.includes("document") ||
+    mime.includes("sheet") ||
+    mime.includes("excel") ||
+    mime.includes("presentation") ||
+    mime.startsWith("text/") ||
+    ["pdf", "doc", "docx", "xls", "xlsx", "csv", "txt", "ppt", "pptx"].includes(ext)
+  ) {
+    return "DOCUMENT";
+  }
+  return "OTHER";
+}
 type ProductForm = {
   product_code: string; product_name: string; product_type: string; category_id: string; costing_method: string;
   stock_item: boolean; purchase_item: boolean; sales_item: boolean; manufactured_item: boolean;
@@ -188,8 +221,18 @@ export default function InventoryClient() {
       [products, warehouseLocations]
     )
   );
+  const [fileTypeFilter, setFileTypeFilter] = useState<"ALL" | FileKind>("ALL");
+  const fileKindCounts = useMemo(() => {
+    const counts: Record<FileKind, number> = { DOCUMENT: 0, IMAGE: 0, AUDIO: 0, VIDEO: 0, LINK: 0, OTHER: 0 };
+    for (const doc of documents) counts[classifyInternalFile(doc)] += 1;
+    return counts;
+  }, [documents]);
+  const classifiedDocuments = useMemo(
+    () => (fileTypeFilter === "ALL" ? documents : documents.filter((doc) => classifyInternalFile(doc) === fileTypeFilter)),
+    [documents, fileTypeFilter]
+  );
   const documentsTable = useTablePagination(
-    documents,
+    classifiedDocuments,
     useCallback((row, q) => `${row.title} ${row.category} ${row.file_name} ${row.description || ""}`.toLowerCase().includes(q), [])
   );
 
@@ -770,10 +813,43 @@ export default function InventoryClient() {
               onSearchSubmit={documentsTable.applySearch}
               onReset={documentsTable.resetSearch}
               placeholder="Cari judul, kategori, atau nama file..."
-              totalItems={documents.length}
+              totalItems={classifiedDocuments.length}
               filteredCount={documentsTable.totalItems}
               showSubmitButton={false}
             />
+          </div>
+          <div className="mb-3 flex flex-wrap items-center gap-1.5 border-b border-slate-100 pb-3 text-xs">
+            <button
+              type="button"
+              onClick={() => { setFileTypeFilter("ALL"); documentsTable.setPage(1); }}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-semibold transition-colors",
+                fileTypeFilter === "ALL" ? "border-[#0876CD] bg-[#E7F2FF] text-[#163D64]" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              )}
+            >
+              Semua <span className="rounded-full bg-white/80 px-1.5 py-0.5 text-[10px] font-bold">{documents.length}</span>
+            </button>
+            {(["DOCUMENT", "IMAGE", "AUDIO", "VIDEO", "LINK", "OTHER"] as FileKind[]).map((kind) => {
+              const meta = FILE_KIND_META[kind];
+              const count = fileKindCounts[kind];
+              const active = fileTypeFilter === kind;
+              const KindIcon = kind === "DOCUMENT" ? FileText : kind === "IMAGE" ? FileImage : kind === "AUDIO" ? FileAudio : kind === "VIDEO" ? FileVideo : kind === "LINK" ? Link2 : Archive;
+              return (
+                <button
+                  key={kind}
+                  type="button"
+                  onClick={() => { setFileTypeFilter(kind); documentsTable.setPage(1); }}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-semibold transition-colors",
+                    active ? "border-[#0876CD] bg-[#E7F2FF] text-[#163D64]" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  )}
+                >
+                  <KindIcon size={13} />
+                  <span>{meta.label}</span>
+                  <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">{count}</span>
+                </button>
+              );
+            })}
           </div>
           {loading ? <Loading /> : documentsTable.paginatedItems.length ? (
             <>
@@ -781,7 +857,7 @@ export default function InventoryClient() {
               <TablePagination page={documentsTable.page} totalPages={documentsTable.totalPages} pageSize={documentsTable.pageSize} totalItems={documentsTable.totalItems} onPageChange={documentsTable.setPage} onPageSizeChange={documentsTable.setPageSize} />
             </>
           ) : (
-            <Empty>{documents.length ? "Tidak ada file yang cocok dengan pencarian." : "Belum ada file yang diunggah."}</Empty>
+            <Empty>{documents.length ? "Tidak ada file yang cocok dengan klasifikasi atau pencarian." : "Belum ada file yang diunggah."}</Empty>
           )}
         </section>
       </>}
@@ -790,21 +866,28 @@ export default function InventoryClient() {
 }
 
 function DocumentRow({ document, onDownload }: { document: InventoryDocument; onDownload: () => void }) {
-  const isLink = Boolean(document.is_link || document.mime_type === "text/uri-list");
+  const kind = classifyInternalFile(document);
+  const meta = FILE_KIND_META[kind];
+  const isLink = kind === "LINK";
   const rawUrl = document.external_url || document.file_name;
   const safeHref = isLink && /^https?:\/\//i.test(rawUrl) ? rawUrl : null;
   const Icon = isLink ? Link2
-    : document.mime_type.startsWith("video/") ? FileVideo
-      : document.mime_type.startsWith("image/") ? FileImage
-        : document.mime_type.startsWith("audio/") ? FileAudio
+    : kind === "VIDEO" ? FileVideo
+      : kind === "IMAGE" ? FileImage
+        : kind === "AUDIO" ? FileAudio
           : document.mime_type.includes("sheet") || document.mime_type.includes("excel") || document.mime_type.includes("csv") ? FileSpreadsheet
-            : document.category === "OTHER" ? Archive : FileText;
+            : kind === "OTHER" ? Archive : FileText;
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 py-3">
       <div className="flex min-w-0 items-center gap-3">
-        <span className="rounded-lg bg-blue-50 p-2 text-blue-700"><Icon size={16} /></span>
+        <span className={`rounded-lg p-2 ${meta.iconBgClass}`}><Icon size={16} /></span>
         <div className="min-w-0">
-          <p className="truncate text-xs font-semibold">{document.title}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="truncate text-xs font-semibold">{document.title}</p>
+            <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${meta.badgeClass}`}>
+              {meta.label}
+            </span>
+          </div>
           <p className="truncate text-2xs text-text-secondary">
             {rawUrl} · {document.category} · {isLink ? "Tautan" : `${Math.max(1, Math.round(Number(document.file_size) / 1024))} KB`} · {new Date(document.created_at).toLocaleDateString("id-ID")}
           </p>
