@@ -6,8 +6,9 @@ import { requireModuleTier } from '../../middlewares/rbac.middleware';
 /**
  * Peran yang dianggap "atasan HR" (Direktur / Executive).
  * Mereka memutuskan lembur & cuti milik HR Tier 1 (yang tidak boleh ACC miliknya sendiri).
+ * Company Admin dan Super Admin tidak ikut dalam alur persetujuan ini.
  */
-const EXECUTIVE_ROLE_CODES = new Set(['SUPER_ADMIN', 'COMPANY_ADMIN', 'DIRECTOR']);
+const EXECUTIVE_ROLE_CODES = new Set(['DIRECTOR']);
 
 function normalizeRole(role: unknown): string {
   return String(role ?? '').trim().toUpperCase().replace(/^ROLE[-_]/, '').replace(/-/g, '_');
@@ -28,10 +29,10 @@ export async function isHrTier1User(companyId: string, userId: string): Promise<
   return Boolean(row);
 }
 
-/** Direktur / Company Admin aktif pada company (penerima eskalasi pengajuan HR Tier 1). */
+/** Direktur aktif pada company (penerima eskalasi pengajuan HR Tier 1). */
 export async function getExecutiveUserIds(companyId: string): Promise<string[]> {
   const roles = await prisma.iam_role.findMany({
-    where: { role_code: { in: ['DIRECTOR', 'COMPANY_ADMIN'] as any }, OR: [{ company_id: companyId }, { company_id: null }] },
+    where: { role_code: { in: ['DIRECTOR'] as any }, OR: [{ company_id: companyId }, { company_id: null }] },
     select: { id: true },
   }).catch(() => [] as Array<{ id: string }>);
   if (!roles.length) return [];
@@ -58,7 +59,7 @@ export function requireHrTierOrExecutive(maxTierLevel: 1 | 2 | 3) {
   };
 }
 
-/** Hanya Direktur/Executive (termasuk Company Admin & Super Admin). */
+/** Hanya Direktur/Executive (tidak termasuk Company Admin & Super Admin). */
 export function requireExecutive(req: Request, _res: Response, next: NextFunction): void {
   if (!isExecutiveUser(req.user as any)) return next(new ForbiddenError('Hanya Direktur/Executive yang dapat mengakses fitur ini.'));
   next();
