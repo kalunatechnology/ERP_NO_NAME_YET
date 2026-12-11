@@ -613,9 +613,12 @@ export class HrService {
     return rows.map((row) => {
       const emp = empById.get(row.employee_id);
       const proj = row.project_id ? projectById.get(row.project_id) : null;
+      const rawEmpName = String(emp?.employee_name ?? '').trim();
+      const isCodeAsName = !rawEmpName || rawEmpName === emp?.employee_number || /^EMP-[A-Z0-9-]+$/i.test(rawEmpName);
+      const employeeName = (!isCodeAsName ? rawEmpName : '') || userById.get(row.user_id) || rawEmpName || 'Karyawan';
       return {
         ...row,
-        employee_name: emp?.employee_name || userById.get(row.user_id) || 'Karyawan',
+        employee_name: employeeName,
         employee_number: emp?.employee_number || '',
         project_code: proj?.project_code ?? null,
         project_name: proj?.project_name ?? null,
