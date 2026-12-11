@@ -445,6 +445,7 @@ export class MeetingRequestService {
       prisma.request_meeting_action_item.findMany({ where: { minutes_id: minutes.id, company_id: companyId }, orderBy: { created_at: 'asc' } }),
     ]) : [[], []];
     const isExecutive = EXECUTIVE_ROLES.has(activeRole);
+    const isCompanyAdmin = activeRole === 'COMPANY_ADMIN';
     const isNotetaker = meeting.notetaker_user_id === userId;
     const isParticipant = Boolean(participant);
     const isOrganizer = meeting.organizer_user_id === userId;
@@ -465,6 +466,7 @@ export class MeetingRequestService {
       permissions: {
         can_delete: canDeleteMeetingAsRole(activeRole),
         can_edit_minutes: canEditMinutes,
+        can_edit_published_minutes: isCompanyAdmin,
         // can_publish is true only when a saved draft exists and the user has rights to publish.
         // This drives the enabled/disabled state of the Publikasikan button on the frontend.
         can_publish: canPublish,
@@ -518,7 +520,10 @@ export class MeetingRequestService {
       }
     }
     const occurrenceDate = resolveMeetingOccurrenceDate(detail, payload.occurrence_date);
-    if (detail.minutes?.status === 'PUBLISHED') throw new ValidationError('Notulensi pada tanggal ini sudah dipublikasikan dan tidak dapat ditimpa.');
+    const isPublished = detail.minutes?.status === 'PUBLISHED';
+    if (isPublished && !detail.permissions?.can_edit_published_minutes) {
+      throw new ValidationError('Notulensi pada tanggal ini sudah dipublikasikan. Hanya Company Admin yang dapat mengedit notulensi yang sudah dipublikasikan.');
+    }
     const decisions = (payload.decisions ?? []).filter((item) => item.text?.trim());
     const actionItems = (payload.action_items ?? []).filter((item) => item.title?.trim());
     const nextMeetingAt = payload.next_meeting_at ? new Date(payload.next_meeting_at) : null;
@@ -556,15 +561,19 @@ export class MeetingRequestService {
           priority: item.priority ?? 'MEDIUM', project_id: item.project_id ?? detail.request?.project_id ?? null,
         }))
       });
-      await tx.request_meeting.update({ where: { id: meetingId }, data: { status: 'IN_MINUTES' } });
+      if (!isPublished) {
+        await tx.request_meeting.update({ where: { id: meetingId }, data: { status: 'IN_MINUTES' } });
+      }
       return record;
     });
     // Audit: note that draft was saved WITHOUT sending any notification.
     // Participants receive no notification at this stage — notification is sent only on publish.
     await AuditService.logDeltaEvent({
-      entity: 'request_meeting_minutes', entityId: minutes.id, action: 'SAVE_MINUTES', before: {},
-      after: { meeting_id: meetingId, occurrence_date: occurrenceDate, status: 'DRAFT', decision_count: decisions.length, action_item_count: actionItems.length }, userId, companyId,
-      description: `Draft notulensi ${detail.request.request_number} (${occurrenceDate}) disimpan — belum dipublikasikan, notifikasi belum dikirim.`,
+      entity: 'request_meeting_minutes', entityId: minutes.id, action: isPublished ? 'UPDATE_PUBLISHED_MINUTES' : 'SAVE_MINUTES', before: {},
+      after: { meeting_id: meetingId, occurrence_date: occurrenceDate, status: isPublished ? 'PUBLISHED' : 'DRAFT', decision_count: decisions.length, action_item_count: actionItems.length }, userId, companyId,
+      description: isPublished
+        ? `Notulensi terpublikasi ${detail.request.request_number} (${occurrenceDate}) diperbarui oleh Company Admin.`
+        : `Draft notulensi ${detail.request.request_number} (${occurrenceDate}) disimpan — belum dipublikasikan, notifikasi belum dikirim.`,
     });
     // Note: Mention notifications are dispatched exclusively when minutes are PUBLISHED (not during DRAFT)
     return this.getById(meetingId, companyId, userId, activeRole, occurrenceDate);

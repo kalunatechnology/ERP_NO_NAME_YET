@@ -22,7 +22,7 @@ export interface MeetingDetail extends MeetingRequestSummary {
   organizer_user_id: string;
   notetaker_user_id?: string | null;
   notetaker?: { id: string; full_name: string; email: string } | null;
-  permissions?: { can_edit_minutes: boolean; can_publish: boolean; can_delete?: boolean };
+  permissions?: { can_edit_minutes: boolean; can_edit_published_minutes?: boolean; can_publish: boolean; can_delete?: boolean };
   selected_occurrence_date: string;
   notes: Array<{ occurrence_date: string; minutes_id: string | null; status: "NOT_CREATED" | "DRAFT" | "COMPLETED"; is_today?: boolean }>;
   participants: Array<{ id: string; user_id?: string | null; external_name?: string | null; external_email?: string | null; participant_role: string; invitation_status: string; attendance_status: string; user?: { id: string; full_name: string; email: string } | null }>;

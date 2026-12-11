@@ -303,7 +303,8 @@ export default function RequestsClient(){
       return;
     }
     // Draft save: no publish, no notification
-    if(!selected.permissions?.can_edit_minutes){
+    const isPublishedEdit = selected.minutes?.status === "PUBLISHED" && Boolean(selected.permissions?.can_edit_published_minutes);
+    if(!selected.permissions?.can_edit_minutes && !isPublishedEdit){
       toast.error(selected.recurrence_type==="RECURRING"?"Hanya peserta meeting yang dapat mengubah notulensi.":"Hanya notulis yang ditugaskan yang dapat mengubah notulensi.");return;
     }
     setBusy(true);
@@ -311,7 +312,7 @@ export default function RequestsClient(){
       const detail=await requestApi.saveMinutes(selected.id,minutesPayload);
       setSelected(detail);
       setSavedMinutes(minutes);
-      toast.success("Draft notulensi disimpan. Belum dikirim notifikasi — publikasikan untuk memberi tahu peserta.");
+      toast.success(isPublishedEdit ? "Pembaruan notulensi terpublikasi berhasil disimpan." : "Draft notulensi disimpan. Belum dikirim notifikasi — publikasikan untuk memberi tahu peserta.");
     }catch(error){
       toast.error(getUserFacingApiError(error,"Draft notulensi belum dapat disimpan. Periksa data wajib dan hak akses, lalu coba lagi."));
     }finally{setBusy(false);}
@@ -791,6 +792,7 @@ function MeetingDetailModal({detail,members,personInCharge,setPersonInCharge,bus
   const isDraft=detail.minutes?.status!=null&&!published;
   const isMeetingDraft=detail.status==="DRAFT"||detail.request?.status==="DRAFT";
   const canEditMinutes=detail.permissions?.can_edit_minutes??false;
+  const canEditPublished=detail.permissions?.can_edit_published_minutes??false;
   const canPublish=detail.permissions?.can_publish??false;
   // For non-recurring: user can open notes if it's published (read) or has edit rights
   const canOpenMinutes=published||canEditMinutes;
@@ -798,7 +800,7 @@ function MeetingDetailModal({detail,members,personInCharge,setPersonInCharge,bus
   const notetakerName=notetaker?.full_name??notetaker?.email??"Belum ditentukan";
   const venueValues=[detail.location,detail.meeting_url].filter(Boolean) as string[];
   // Label for the non-recurring notes button
-  const notesLabel=published?"Lihat Notulensi":isDraft?(canPublish?"Edit & Publikasikan":"Edit Draft"):canEditMinutes?"Buat Notulensi":"Khusus Notulis";
+  const notesLabel=published?(canEditPublished?"Edit Notulensi (Admin)":"Lihat Notulensi"):isDraft?(canPublish?"Edit & Publikasikan":"Edit Draft"):canEditMinutes?"Buat Notulensi":"Khusus Notulis";
   return <ModalBackdrop><div>
     <header className="flex items-center justify-between rounded-t-[24px] bg-[#E7F2FF] px-6 py-5 sm:px-8"><div><p className="text-xs font-bold uppercase tracking-[.14em] text-[#5670B9]">Meeting Request</p><h2 className="mt-1 text-xl font-extrabold text-[#0876CD]">Scheduled Meeting</h2></div><button onClick={onClose} aria-label="Tutup detail meeting" className="grid h-10 w-10 place-items-center rounded-full text-[#0876CD] transition hover:bg-white"><X size={23}/></button></header>
     <div className="p-6 sm:p-8"><div className="flex flex-wrap items-center justify-between gap-3"><span className="rounded-lg bg-[#0876CD] px-4 py-2 text-xs font-bold tracking-wide text-white">MEETING</span><span className={`rounded-lg px-4 py-2 text-xs font-bold ${isMeetingDraft?"border border-[#F5C842] bg-[#FFF5D9] text-[#8A6100]":"bg-[#E7F2FF] text-[#0876CD]"}`}>{detail.status}</span></div>
@@ -809,7 +811,7 @@ function MeetingDetailModal({detail,members,personInCharge,setPersonInCharge,bus
       {detail.recurrence_type!=="RECURRING"&&<div className="mt-7 rounded-2xl border border-[#E5E5E5] p-5"><label className="block text-xs font-extrabold tracking-wide text-[#0876CD]">PERSON IN CHARGE<div className="mt-2 flex flex-col gap-3 sm:flex-row"><select value={personInCharge} onChange={event=>setPersonInCharge(event.target.value)} className="h-11 min-w-0 flex-1 rounded-xl border border-[#E2E8F0] bg-white px-4 text-sm outline-none focus:border-[#0876CD]"><option value="">Pilih staff</option>{members.map(member=><option key={member.id} value={member.id}>{member.name}</option>)}</select><button disabled={busy||!personInCharge} onClick={onReassign} className="h-11 rounded-xl bg-[#0876CD] px-6 text-sm font-bold text-white transition hover:bg-[#203D91] disabled:opacity-50">Reassign</button></div></label></div>}
       <section className="mt-4 flex flex-col gap-3 rounded-2xl border border-[#CFE0F5] bg-[#F5FAFF] p-4 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-xs font-extrabold tracking-wide text-[#0876CD]">NOTULENSI MEETING</p><p className="mt-1 text-xs text-[#6B7280]">{detail.recurrence_type==="RECURRING"?"Notulensi dicatat per tanggal meeting.":"Notulensi meeting."}</p></div>{detail.recurrence_type==="RECURRING"?(<div className="inline-flex items-center gap-2 self-start rounded-xl bg-white px-3 py-2 text-xs font-bold text-[#0876CD] shadow-sm sm:self-auto"><FileText size={17}/><span>Per tanggal</span></div>):(<div className="inline-flex items-center gap-2 self-start rounded-xl bg-white px-3 py-2 text-sm font-bold text-[#0876CD] shadow-sm sm:self-auto"><FileText size={17}/><span>{notetakerName}</span>{canEditMinutes&&<span className="rounded-md bg-[#0876CD] px-2 py-0.5 text-[10px] text-white">ANDA</span>}</div>)}</section>
       <div className="mt-5 grid gap-4 md:grid-cols-2"><section className="rounded-2xl border border-[#E5E5E5] p-4"><p className="text-xs font-extrabold tracking-wide text-[#2949B2]">INVITED PEOPLE</p><div className="mt-3 flex flex-wrap gap-2">{detail.participants.filter(item=>item.participant_role!=="ORGANIZER").map(item=><span key={item.id} className="inline-flex items-center gap-2 rounded-lg bg-[#E7F2FF] px-3 py-2 text-xs font-bold text-[#2949B2]"><UserCircle2 size={17}/>{item.user?.full_name??item.user?.email??item.external_name??item.external_email??"Team member"}</span>)}</div></section>{venueValues.length>0&&<section className="rounded-2xl border border-[#E5E5E5] p-4"><p className="text-xs font-extrabold tracking-wide text-[#2949B2]">LOKASI / TAUTAN MEETING</p><div className="mt-3 flex flex-col gap-2">{venueValues.map((value,index)=>isHttpUrl(value)?<a key={index} href={value} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#F8FAFC] px-3 text-xs font-semibold text-[#163D64] hover:bg-[#E7F2FF] break-all"><Link2 size={15} className="shrink-0"/>{value}</a>:<span key={index} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#F8FAFC] px-3 text-xs text-[#64748B]"><MapPin size={15} className="shrink-0"/>{value}</span>)}</div></section>}</div>
-      {detail.recurrence_type==="RECURRING"&&<section className="mt-5 overflow-hidden rounded-2xl border border-[#DDE5F1]"><div className="flex items-center justify-between bg-[#F5FAFF] px-5 py-4"><div><p className="text-sm font-extrabold text-[#0876CD]">Notes</p><p className="mt-1 text-xs text-[#6B7280]">Satu notulensi untuk setiap tanggal meeting</p></div><span className="rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-[#0876CD]">Terbaru</span></div><div className="max-h-72 divide-y divide-[#EDF0F4] overflow-y-auto">{detail.notes.map(note=>{const notePublished=note.status==="COMPLETED";const noteDraft=note.status==="DRAFT";const canOpen=notePublished||canEditMinutes;const label=note.status==="NOT_CREATED"?"Belum dibuat":noteDraft?"Draft":"Dipublikasikan";return <div key={note.occurrence_date} className={`flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between ${note.is_today?"bg-[#F0F7FF]/70":""}`}><div className="flex items-center gap-3"><span className={`grid h-9 w-9 place-items-center rounded-xl ${notePublished?"bg-[#E6F8EE] text-[#147A43]":noteDraft?"bg-[#FFF5D9] text-[#8A6100]":"bg-[#F1F3F7] text-[#6B7280]"}`}>{notePublished?<Check size={17}/>:<FileText size={17}/>}</span><div><div className="flex items-center gap-2"><p className="text-sm font-bold text-[#243B7A]">{displayOccurrenceDate(note.occurrence_date)}</p>{note.is_today&&<span className="rounded-md bg-[#0876CD] px-2 py-0.5 text-[10px] font-bold text-white tracking-wide">Hari Ini</span>}</div><p className="mt-0.5 text-xs text-[#6B7280]">{label}</p></div></div><button disabled={!canOpen} onClick={()=>onNotes(note.occurrence_date)} className={`h-9 rounded-xl border px-4 text-xs font-bold transition disabled:cursor-not-allowed disabled:border-[#E2E8F0] disabled:text-[#9CA3AF] ${notePublished?"border-[#147A43] text-[#147A43] hover:bg-[#E6F8EE]":noteDraft?"border-[#8A6100] bg-[#FFF5D9] text-[#8A6100] hover:bg-[#FFE9A0]":"border-[#0876CD] text-[#0876CD] hover:bg-[#E7F2FF]"}`}>{notePublished?"Lihat":noteDraft?"Edit Draft":"Buat"}</button></div>})}</div></section>}
+      {detail.recurrence_type==="RECURRING"&&<section className="mt-5 overflow-hidden rounded-2xl border border-[#DDE5F1]"><div className="flex items-center justify-between bg-[#F5FAFF] px-5 py-4"><div><p className="text-sm font-extrabold text-[#0876CD]">Notes</p><p className="mt-1 text-xs text-[#6B7280]">Satu notulensi untuk setiap tanggal meeting</p></div><span className="rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-[#0876CD]">Terbaru</span></div><div className="max-h-72 divide-y divide-[#EDF0F4] overflow-y-auto">{detail.notes.map(note=>{const notePublished=note.status==="COMPLETED";const noteDraft=note.status==="DRAFT";const canOpen=notePublished||canEditMinutes;const label=note.status==="NOT_CREATED"?"Belum dibuat":noteDraft?"Draft":"Dipublikasikan";return <div key={note.occurrence_date} className={`flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between ${note.is_today?"bg-[#F0F7FF]/70":""}`}><div className="flex items-center gap-3"><span className={`grid h-9 w-9 place-items-center rounded-xl ${notePublished?"bg-[#E6F8EE] text-[#147A43]":noteDraft?"bg-[#FFF5D9] text-[#8A6100]":"bg-[#F1F3F7] text-[#6B7280]"}`}>{notePublished?<Check size={17}/>:<FileText size={17}/>}</span><div><div className="flex items-center gap-2"><p className="text-sm font-bold text-[#243B7A]">{displayOccurrenceDate(note.occurrence_date)}</p>{note.is_today&&<span className="rounded-md bg-[#0876CD] px-2 py-0.5 text-[10px] font-bold text-white tracking-wide">Hari Ini</span>}</div><p className="mt-0.5 text-xs text-[#6B7280]">{label}</p></div></div><button disabled={!canOpen} onClick={()=>onNotes(note.occurrence_date)} className={`h-9 rounded-xl border px-4 text-xs font-bold transition disabled:cursor-not-allowed disabled:border-[#E2E8F0] disabled:text-[#9CA3AF] ${notePublished?"border-[#147A43] text-[#147A43] hover:bg-[#E6F8EE]":noteDraft?"border-[#8A6100] bg-[#FFF5D9] text-[#8A6100] hover:bg-[#FFE9A0]":"border-[#0876CD] text-[#0876CD] hover:bg-[#E7F2FF]"}`}>{notePublished?(canEditPublished?"Edit (Admin)":"Lihat"):noteDraft?"Edit Draft":"Buat"}</button></div>})}</div></section>}
       <div className="mt-7 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between"><button onClick={onClose} className="h-11 rounded-xl px-5 text-sm font-semibold text-[#64748B] transition hover:bg-[#F4F4F4]">Tutup</button><div className="flex flex-wrap items-center gap-3">{canEditMeeting&&<button type="button" title="Edit Meeting" aria-label="Edit Meeting" disabled={busy} onClick={onEditMeeting} className="grid h-11 w-11 place-items-center rounded-xl border border-[#0876CD]/30 bg-[#E7F2FF] text-[#0876CD] hover:bg-[#D5E8FF] disabled:opacity-50"><Pencil size={18}/></button>}{canDeleteMeeting&&<button type="button" disabled={busy} onClick={onDeleteMeeting} className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-5 text-sm font-bold text-red-700 hover:bg-red-100 disabled:opacity-50"><Trash2 size={17}/>Hapus Meeting</button>}{isMeetingDraft&&<button disabled={busy} onClick={onPublishMeeting} className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#0876CD] px-6 text-sm font-bold text-white transition hover:bg-[#203D91] disabled:opacity-50 shadow-sm"><Send size={18}/> Kirim / Publikasikan Meeting</button>}{detail.recurrence_type!=="RECURRING"&&<div className="text-right">{!canOpenMinutes&&<p className="mb-2 text-xs text-[#6B7280]">Hanya {notetakerName} yang dapat membuka editor notulensi.</p>}{isDraft&&canEditMinutes&&!published&&<p className="mb-2 text-xs font-semibold text-[#8A6100]">Draft tersimpan — belum dipublikasikan. Peserta belum mendapat notifikasi.</p>}<button disabled={!canOpenMinutes} onClick={()=>onNotes(detail.selected_occurrence_date)} className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#0876CD] px-6 text-sm font-bold text-white transition hover:bg-[#203D91] disabled:cursor-not-allowed disabled:bg-[#AAB8DF]"><FileText size={18}/>{notesLabel}</button></div>}</div></div>
     </div>
   </div></ModalBackdrop>;
@@ -1111,6 +1113,8 @@ function RichTextEditor({ value, onChange, disabled, members = [] }: { value: st
 
 function NotesModal({ detail, members = [], minutes, setMinutes, busy, onClose, onSave }: { detail: MeetingDetail; members?: Member[]; minutes: typeof initialMinutes; setMinutes: React.Dispatch<React.SetStateAction<typeof initialMinutes>>; busy: boolean; onClose: () => void; onSave: (publish?: boolean) => void }) {
   const published = detail.minutes?.status === "PUBLISHED";
+  const canEditPublished = Boolean(detail.permissions?.can_edit_published_minutes);
+  const readOnly = published && !canEditPublished;
   const searchParams = useSearchParams();
   const queryNoteId = searchParams?.get("noteId");
 
@@ -1228,7 +1232,9 @@ function NotesModal({ detail, members = [], minutes, setMinutes, busy, onClose, 
         </header>
         {published && (
           <div className="mx-4 mt-4 rounded-xl border border-[#CFE3F6] bg-[#F1F8FE] px-4 py-3 text-sm text-[#0876CD] sm:mx-7">
-            Notulensi ini telah dipublikasikan dan ditampilkan dalam mode baca. Seluruh peserta sudah mendapat notifikasi.
+            {canEditPublished
+              ? "Notulensi ini sudah dipublikasikan. Sebagai Company Admin, Anda memiliki akses untuk mengedit dan menyimpan pembaruan isi notulensi."
+              : "Notulensi ini telah dipublikasikan dan ditampilkan dalam mode baca. Seluruh peserta sudah mendapat notifikasi."}
           </div>
         )}
         {!published && detail.minutes && (
@@ -1237,17 +1243,23 @@ function NotesModal({ detail, members = [], minutes, setMinutes, busy, onClose, 
           </div>
         )}
         <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto overscroll-contain p-4 [scrollbar-gutter:stable] sm:p-6 lg:grid-cols-[minmax(0,1.8fr)_minmax(300px,1fr)] lg:overflow-hidden">
-          <RichTextEditor disabled={published} value={minutes.general_discussion} onChange={value => setMinutes(old => ({ ...old, general_discussion: value }))} members={taggableMembers} />
+          <RichTextEditor disabled={readOnly} value={minutes.general_discussion} onChange={value => setMinutes(old => ({ ...old, general_discussion: value }))} members={taggableMembers} />
           <aside className="grid content-start gap-4 overflow-visible lg:overflow-y-auto lg:pr-1">
             <div className="rounded-2xl border border-[#E5E5E5] bg-[#FCFCFC] p-4">
-              <TextArea disabled={published} label="Ringkasan" hint="Gambaran singkat hasil meeting" rows={3} value={minutes.summary} onChange={value => setMinutes(old => ({ ...old, summary: value }))} />
+              <TextArea disabled={readOnly} label="Ringkasan" hint="Gambaran singkat hasil meeting" rows={3} value={minutes.summary} onChange={value => setMinutes(old => ({ ...old, summary: value }))} />
             </div>
             <div className="rounded-2xl border border-[#E5E5E5] bg-[#FCFCFC] p-4">
-              <TextArea disabled={published} label="Action Item" hint="Tulis satu tindak lanjut per baris" rows={4} value={minutes.action_items} onChange={value => setMinutes(old => ({ ...old, action_items: value }))} />
+              <TextArea disabled={readOnly} label="Action Item" hint="Tulis satu tindak lanjut per baris" rows={4} value={minutes.action_items} onChange={value => setMinutes(old => ({ ...old, action_items: value }))} />
             </div>
           </aside>
         </div>
         <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-[#EAEAEA] bg-white px-4 py-3 sm:px-7">
+          {published && canEditPublished && (
+            <button disabled={busy} onClick={() => void onSave(false)} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0876CD] px-4 text-sm font-bold text-white transition hover:bg-[#163D64] disabled:opacity-50">
+              <Save size={17} />
+              Simpan Perubahan Notulensi
+            </button>
+          )}
           {!published && (
             <>
               <button disabled={busy} onClick={() => void onSave(false)} className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#0876CD] px-4 text-sm font-bold text-[#0876CD] transition hover:bg-[#E7F2FF] disabled:opacity-50">
