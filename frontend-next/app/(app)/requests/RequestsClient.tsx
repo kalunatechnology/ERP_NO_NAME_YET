@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { getUserFacingApiError } from "@/lib/api/error-message";
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { HrPayrollTabs } from "@/components/hr/HrPayrollTabs";
-import { HrLeadOvertimeInbox } from "@/components/hr/HrLeaveOvertimePanels";
+import { HrLeadOvertimeInbox, HrRecapDashboard } from "@/components/hr/HrLeaveOvertimePanels";
 import { loadHrEvidence, uploadHrEvidence } from "@/lib/api/hr-evidence.api";
 import api from "@/lib/api/axios";
 
@@ -64,7 +64,7 @@ export default function RequestsClient(){
   const isExecutive =
     ["executive", "director"].includes(String(userRole ?? "").toLowerCase()) ||
     ["ROLE-DIRECTOR", "DIRECTOR"].includes(String(user?.active_role_code ?? "").toUpperCase());
-  const [activeTab,setActiveTab]=useState<'meeting'|'request'|'overtime'|'hr_ops'|'hr_lead'>('meeting');
+  const [activeTab,setActiveTab]=useState<'meeting'|'request'|'overtime'|'hr_ops'|'hr_lead'|'hr_recap'>('meeting');
   const [meetingView, setMeetingView] = useState<'cards' | 'table'>('cards');
   useEffect(() => {
     if (activeTab === "hr_ops" && hrTier > 2) {
@@ -474,6 +474,21 @@ export default function RequestsClient(){
                 <span>Manage HR</span>
               </button>
             )}
+
+            {(hrTier <= 2 || isExecutive) && (
+              <button
+                onClick={() => setActiveTab('hr_recap')}
+                className={cn(
+                  "flex items-center gap-2 px-3.5 py-1.5 rounded-lg transition-all",
+                  activeTab === 'hr_recap'
+                    ? "bg-white text-[#163D64] shadow-2xs font-extrabold"
+                    : "text-[#64748B] hover:text-[#0F172A]"
+                )}
+              >
+                <LayoutGrid size={14} />
+                <span>Dashboard HR</span>
+              </button>
+            )}
           </div>
 
         </div>
@@ -764,6 +779,7 @@ export default function RequestsClient(){
         </div>
       )}
 
+      {activeTab === 'hr_recap' && (hrTier <= 2 || isExecutive) && <HrRecapDashboard />}
       {activeTab === 'overtime' && isExecutive && <HrLeadOvertimeInbox />}
 {(activeTab === 'overtime' || (activeTab === 'hr_ops' && hrTier <= 2) || (activeTab === 'hr_lead' && hrTier === 1)) && (
         <HrPayrollTabs

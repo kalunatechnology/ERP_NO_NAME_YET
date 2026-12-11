@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight, Lock, Plus, Search, Trash2, X } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Eye, Lock, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import toast from "react-hot-toast";
 import api from "@/lib/api/axios";
 import { useAuth } from "@/contexts/AuthContext";
@@ -582,5 +582,347 @@ export function HrLeadOvertimeInbox() {
         </div>
       </div>
     </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Dashboard Rekap HR (Perhitungan Cuti, Lembur, Sisa Kuota & Request per Karyawan)
+// ---------------------------------------------------------------------------
+
+interface HrRecapRow {
+  employee_id: string;
+  user_id: string | null;
+  employee_number: string;
+  employee_name: string;
+  employment_status: string;
+  leave: {
+    total_requests: number;
+    approved_days: number;
+    pending_days: number;
+    rejected_count: number;
+    quota: number;
+    used_year: number;
+    remaining_year: number;
+  };
+  overtime: {
+    total_requests: number;
+    approved_hours: number;
+    approved_amount: number;
+    pending_hours: number;
+    pending_amount: number;
+    paid_hours: number;
+    paid_amount: number;
+    rejected_count: number;
+  };
+  other_requests_count: number;
+}
+
+interface HrRecapResponse {
+  year: number;
+  summary: {
+    total_employees: number;
+    leave_requests: number;
+    leave_approved_days: number;
+    leave_pending_days: number;
+    overtime_requests: number;
+    overtime_approved_hours: number;
+    overtime_approved_amount: number;
+    overtime_pending_hours: number;
+    overtime_pending_amount: number;
+    overtime_paid_hours: number;
+    overtime_paid_amount: number;
+    other_requests: number;
+  };
+  rows: HrRecapRow[];
+}
+
+function formatHoursMinutes(hoursValue: number) {
+  const totalMinutes = Math.round(Number(hoursValue || 0) * 60);
+  if (totalMinutes <= 0) return "0 jam";
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
+  return h > 0 && m > 0 ? `${h} jam ${m} mnt` : h > 0 ? `${h} jam` : `${m} mnt`;
+}
+
+export function HrRecapDashboard() {
+  const [employeeId, setEmployeeId] = useState("");
+  const [month, setMonth] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [year, setYear] = useState(() => new Date().getFullYear());
+  const [search, setSearch] = useState("");
+  const [data, setData] = useState<HrRecapResponse | null>(null);
+  const [allEmployees, setAllEmployees] = useState<Array<{ id: string; name: string; number: string }>>([]);
+  const [loading, setLoading] = useState(true);
+  const [detailEmployee, setDetailEmployee] = useState<{ id: string; employee_name: string; employee_number: string } | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const params: Record<string, string | number> = { year };
+      if (employeeId) params.employee_id = employeeId;
+      if (month) params.month = month;
+      if (fromDate) params.from_date = fromDate;
+      if (toDate) params.to_date = toDate;
+      const response = await api.get("/api/v1/hr/recap", { params });
+      const payload = response.data?.data as HrRecapResponse | undefined;
+      if (payload) {
+        setData(payload);
+        if (!employeeId) {
+          setAllEmployees(
+            payload.rows.map((r) => ({ id: r.employee_id, name: r.employee_name, number: r.employee_number })),
+          );
+        }
+      }
+    } catch (err: unknown) {
+      toast.error(errorMessage(err, "Gagal memuat Dashboard Rekap HR."));
+    } finally {
+      setLoading(false);
+    }
+  }, [employeeId, month, fromDate, toDate, year]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const visibleRows = useMemo(() => {
+    const rows = data?.rows ?? [];
+    const q = search.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter((r) =>
+      [r.employee_name, r.employee_number].join(" ").toLowerCase().includes(q),
+    );
+  }, [data, search]);
+
+  const hasFilters = Boolean(employeeId || month || fromDate || toDate || search);
+  const reset = () => {
+    setEmployeeId("");
+    setMonth("");
+    setFromDate("");
+    setToDate("");
+    setSearch("");
+  };
+
+  const summary = data?.summary;
+
+  return (
+    <div className="space-y-4">
+      <section className="rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+          <div>
+            <h2 className="text-sm font-bold text-[#163D64]">Dashboard Rekap HR — Cuti, Lembur &amp; Pengajuan</h2>
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              Perhitungan akumulasi jumlah pengajuan cuti, sisa kuota tahunan, jam &amp; upah lembur, serta request lain per karyawan.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <RefreshCw size={13} /> Muat Ulang
+          </button>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-end gap-2 text-xs">
+          <label className="relative flex min-w-[170px] flex-1 flex-col gap-1 sm:max-w-[220px]">
+            <span className="text-[10px] font-semibold text-slate-500">Cari Karyawan</span>
+            <Search size={14} className="pointer-events-none absolute left-3 top-[29px] text-slate-400" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Nama atau kode…"
+              className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 outline-none focus:border-[#0876CD]"
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[10px] font-semibold text-slate-500">Filter Karyawan</span>
+            <select
+              value={employeeId}
+              onChange={(e) => setEmployeeId(e.target.value)}
+              className="h-9 min-w-[180px] rounded-lg border border-slate-200 bg-white px-2.5"
+            >
+              <option value="">Semua karyawan</option>
+              {allEmployees.map((emp) => (
+                <option key={emp.id} value={emp.id}>
+                  {emp.name} ({emp.number})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[10px] font-semibold text-slate-500">Bulan</span>
+            <input
+              type="month"
+              value={month}
+              onChange={(e) => {
+                setMonth(e.target.value);
+                if (e.target.value) { setFromDate(""); setToDate(""); setYear(Number(e.target.value.slice(0, 4))); }
+              }}
+              className="h-9 w-36 rounded-lg border border-slate-200 bg-white px-2"
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[10px] font-semibold text-slate-500">Dari Tanggal</span>
+            <input
+              type="date"
+              value={fromDate}
+              onChange={(e) => { setFromDate(e.target.value); if (e.target.value) setMonth(""); }}
+              className="h-9 w-36 rounded-lg border border-slate-200 bg-white px-2"
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[10px] font-semibold text-slate-500">Sampai Tanggal</span>
+            <input
+              type="date"
+              value={toDate}
+              onChange={(e) => { setToDate(e.target.value); if (e.target.value) setMonth(""); }}
+              className="h-9 w-36 rounded-lg border border-slate-200 bg-white px-2"
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[10px] font-semibold text-slate-500">Tahun Kuota</span>
+            <input
+              type="number"
+              min={2020}
+              max={2099}
+              value={year}
+              onChange={(e) => setYear(Number(e.target.value) || new Date().getFullYear())}
+              className="h-9 w-24 rounded-lg border border-slate-200 bg-white px-2"
+            />
+          </label>
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={reset}
+              className="h-9 rounded-lg border border-slate-200 bg-white px-3 font-semibold text-slate-600 hover:bg-slate-100"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+      </section>
+
+      {summary && (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4">
+            <div className="text-[11px] font-semibold text-slate-500">Karyawan Terfilter</div>
+            <div className="mt-1 text-2xl font-extrabold text-[#163D64]">{summary.total_employees}</div>
+            <div className="mt-1 text-[11px] text-slate-500">Tahun kuota {data?.year}</div>
+          </div>
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4">
+            <div className="text-[11px] font-semibold text-slate-500">Rekap Cuti</div>
+            <div className="mt-1 text-2xl font-extrabold text-emerald-700">{summary.leave_approved_days} hari</div>
+            <div className="mt-1 text-[11px] text-slate-500">
+              {summary.leave_requests} pengajuan · {summary.leave_pending_days} hari menunggu ACC
+            </div>
+          </div>
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4">
+            <div className="text-[11px] font-semibold text-slate-500">Lembur Disetujui</div>
+            <div className="mt-1 text-xl font-extrabold text-[#0876CD]">{formatHoursMinutes(summary.overtime_approved_hours)}</div>
+            <div className="mt-1 text-[11px] font-semibold text-slate-700">{rupiah(summary.overtime_approved_amount)}</div>
+          </div>
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4">
+            <div className="text-[11px] font-semibold text-slate-500">Lembur Menunggu ACC</div>
+            <div className="mt-1 text-xl font-extrabold text-amber-700">{formatHoursMinutes(summary.overtime_pending_hours)}</div>
+            <div className="mt-1 text-[11px] font-semibold text-slate-700">{rupiah(summary.overtime_pending_amount)}</div>
+          </div>
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4">
+            <div className="text-[11px] font-semibold text-slate-500">Lembur Dibayar &amp; Lainnya</div>
+            <div className="mt-1 text-xl font-extrabold text-slate-900">{rupiah(summary.overtime_paid_amount)}</div>
+            <div className="mt-1 text-[11px] text-slate-500">
+              {formatHoursMinutes(summary.overtime_paid_hours)} · {summary.other_requests} request lain
+            </div>
+          </div>
+        </div>
+      )}
+
+      <section className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-2xs">
+        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+          <h3 className="text-sm font-bold text-[#163D64]">Rekap Per Karyawan ({visibleRows.length})</h3>
+        </div>
+        {loading ? (
+          <div className="p-10 text-center text-xs text-slate-500">Menghitung rekap karyawan…</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead className="bg-[#F8FAFC] text-[10px] uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-3 py-3">Karyawan</th>
+                  <th className="px-3 py-3">Cuti Diajukan</th>
+                  <th className="px-3 py-3 text-right">Kuota / Sisa {data?.year}</th>
+                  <th className="px-3 py-3 text-right">Lembur Disetujui</th>
+                  <th className="px-3 py-3 text-right">Lembur Menunggu</th>
+                  <th className="px-3 py-3 text-right">Lembur Dibayar</th>
+                  <th className="px-3 py-3 text-right">Request Lain</th>
+                  <th className="px-3 py-3 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {visibleRows.map((row) => (
+                  <tr key={row.employee_id} className="align-top hover:bg-slate-50/70">
+                    <td className="px-3 py-3">
+                      <div className="font-semibold text-slate-900">{row.employee_name}</div>
+                      <div className="mt-0.5 flex items-center gap-1.5">
+                        <span className="font-mono text-[10px] text-slate-400">{row.employee_number}</span>
+                        {row.employment_status !== "ACTIVE" && (
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold text-slate-600">{row.employment_status}</span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-3 py-3">
+                      <div className="font-semibold text-slate-800">{row.leave.total_requests} pengajuan</div>
+                      <div className="mt-0.5 text-[11px] text-slate-500">
+                        ACC: <strong className="text-emerald-700">{row.leave.approved_days} hr</strong> · Pending: <strong>{row.leave.pending_days} hr</strong>
+                        {row.leave.rejected_count > 0 ? ` · Tolak: ${row.leave.rejected_count}` : ""}
+                      </div>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
+                      <div>Kuota {row.leave.quota} hr · Terpakai {row.leave.used_year} hr</div>
+                      <div className={`mt-0.5 font-bold ${row.leave.remaining_year <= 0 ? "text-red-700" : "text-emerald-700"}`}>
+                        Sisa {row.leave.remaining_year} hari
+                      </div>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
+                      <div className="font-semibold text-slate-800">{formatHoursMinutes(row.overtime.approved_hours)}</div>
+                      <div className="mt-0.5 font-bold text-[#0876CD]">{rupiah(row.overtime.approved_amount)}</div>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
+                      <div className="font-semibold text-amber-800">{formatHoursMinutes(row.overtime.pending_hours)}</div>
+                      <div className="mt-0.5 text-slate-600">{rupiah(row.overtime.pending_amount)}</div>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
+                      <div className="font-semibold text-slate-800">{formatHoursMinutes(row.overtime.paid_hours)}</div>
+                      <div className="mt-0.5 text-slate-600">{rupiah(row.overtime.paid_amount)}</div>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums text-slate-700">
+                      {row.other_requests_count}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-3 text-right">
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setDetailEmployee({ id: row.employee_id, employee_name: row.employee_name, employee_number: row.employee_number })}
+                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 text-[11px] font-semibold text-sky-800 hover:bg-sky-100"
+                        >
+                          <Eye size={12} /> Detail Lembur
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {visibleRows.length === 0 && (
+                  <tr>
+                    <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
+                      Tidak ada data karyawan untuk filter ini.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {detailEmployee && <EmployeeOvertimeDetailModal employee={detailEmployee} onClose={() => setDetailEmployee(null)} />}
+    </div>
   );
 }

@@ -308,7 +308,23 @@ hrRouter.put('/leave/quota', requireModuleTier('HR', 1), async (req, res, next) 
 });
 
 // Rincian lembur per karyawan (per tanggal, jam, proyek, alasan, upah) untuk rekap payroll.
-hrRouter.get('/employees/:id/overtime-detail', requireModuleTier('HR', 2), async (req, res, next) => {
+// Dashboard Rekap HR: perhitungan jumlah cuti, lembur, sisa kuota, dan request lain per karyawan.
+hrRouter.get('/recap', requireHrTierOrExecutive(2), async (req, res, next) => {
+  try {
+    const data = await HrService.getHrRecapDashboard(req.companyId!, {
+      employee_id: req.query.employee_id ? String(req.query.employee_id) : undefined,
+      month: req.query.month ? String(req.query.month) : undefined,
+      from_date: req.query.from_date ? String(req.query.from_date) : undefined,
+      to_date: req.query.to_date ? String(req.query.to_date) : undefined,
+      year: req.query.year ? Number(req.query.year) : undefined,
+    });
+    res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+hrRouter.get('/employees/:id/overtime-detail', requireHrTierOrExecutive(2), async (req, res, next) => {
   try {
     const month = req.query.month ? String(req.query.month) : undefined;
     res.json({ success: true, data: await HrService.getEmployeeOvertimeDetail(req.companyId!, req.params.id, month) });

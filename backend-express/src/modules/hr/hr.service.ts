@@ -3,6 +3,7 @@ import prisma from '../../config/database';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../utils/errors';
 import { PayrollService } from '../finance/payroll.service';
 import { getExecutiveUserIds, isHrTier1User } from './hr-approval.util';
+import { currentWibYear, ensureLeaveTables, listLeaveBalances } from './hr-leave.service';
 
 let hrTablesInitialized = false;
 
@@ -934,5 +935,200 @@ export class HrService {
       },
       orderBy: { created_at: 'desc' },
     });
+  }
+
+  /**
+   * Dashboard Rekap HR: perhitungan jumlah pengajuan & hari cuti, lembur (jam & upah),
+   * sisa kuota cuti, serta request lain per karyawan. Dapat difilter karyawan & periode.
+   */
+  static async getHrRecapDashboard(
+    companyId: string,
+    filters: { employee_id?: string; month?: string; from_date?: string; to_date?: string; year?: number } = {},
+  ) {
+    await Promise.all([ensureHrTables(), ensureLeaveTables()]);
+    const targetYear =
+      filters.year && Number.isInteger(filters.year)
+        ? filters.year
+        : filters.month && /^\d{4}-\d{2}$/.test(filters.month)
+          ? Number(filters.month.slice(0, 4))
+          : currentWibYear();
+
+    const dateStart = filters.month && /^\d{4}-\d{2}$/.test(filters.month)
+      ? `${filters.month}-01`
+      : filters.from_date && /^\d{4}-\d{2}-\d{2}$/.test(filters.from_date)
+        ? filters.from_date
+        : null;
+    const dateEnd = filters.month && /^\d{4}-\d{2}$/.test(filters.month)
+      ? (() => {
+          const [y, m] = filters.month!.split('-').map(Number);
+          return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+        })()
+      : filters.to_date && /^\d{4}-\d{2}-\d{2}$/.test(filters.to_date)
+        ? filters.to_date
+        : null;
+
+    const [employees, leaveBalances, overtimes, leaveRows, otherTickets] = await Promise.all([
+      prisma.master_employee.findMany({
+        where: { company_id: companyId, ...(filters.employee_id ? { id: filters.employee_id } : {}) },
+        select: { id: true, employee_number: true, employee_name: true, employment_status: true, user_id: true, monthly_salary: true },
+        orderBy: { employee_name: 'asc' },
+      }),
+      listLeaveBalances(companyId, targetYear),
+      prisma.hr_overtime_request.findMany({
+        where: {
+          company_id: companyId,
+          ...(filters.employee_id ? { employee_id: filters.employee_id } : {}),
+          ...(dateStart || dateEnd
+            ? {
+                work_date: {
+                  ...(dateStart ? { gte: new Date(`${dateStart}T00:00:00.000Z`) } : {}),
+                  ...(dateEnd ? { lte: new Date(`${dateEnd}T23:59:59.999Z`) } : {}),
+                },
+              }
+            : {}),
+        },
+        select: { employee_id: true, user_id: true, duration_hours: true, overtime_amount: true, status: true },
+      }),
+      prisma.$queryRaw<Array<{ user_id: string; start_date: Date; end_date: Date; working_days: number; deducts_quota: boolean; status: string }>>`
+        SELECT d."user_id", d."start_date", d."end_date", d."working_days", d."deducts_quota", t."status"
+        FROM "hr_leave_detail" d
+        JOIN "request_ticket" t ON t."id" = d."request_id"
+        WHERE d."company_id" = ${companyId}
+          AND t."cancelled_at" IS NULL`,
+      prisma.request_ticket.findMany({
+        where: {
+          company_id: companyId,
+          request_type: 'OTHER',
+          cancelled_at: null,
+          ...(dateStart || dateEnd
+            ? {
+                created_at: {
+                  ...(dateStart ? { gte: new Date(`${dateStart}T00:00:00.000Z`) } : {}),
+                  ...(dateEnd ? { lte: new Date(`${dateEnd}T23:59:59.999Z`) } : {}),
+                },
+              }
+            : {}),
+        },
+        select: { requester_user_id: true },
+      }),
+    ]);
+
+    const userIds = [...new Set(employees.map((e) => e.user_id).filter((id): id is string => Boolean(id)))];
+    const users = userIds.length
+      ? await prisma.iam_user.findMany({ where: { id: { in: userIds } }, select: { id: true, full_name: true, email: true } })
+      : [];
+    const userById = new Map(users.map((u) => [u.id, u.full_name || u.email]));
+    const balanceByUser = new Map(leaveBalances.rows.map((r) => [r.user_id, r]));
+
+    const overtimeByEmp = new Map<string, typeof overtimes>();
+    for (const ot of overtimes) {
+      overtimeByEmp.set(ot.employee_id, [...(overtimeByEmp.get(ot.employee_id) ?? []), ot]);
+    }
+    const leavesByUser = new Map<string, typeof leaveRows>();
+    for (const lv of leaveRows) {
+      const startStr = lv.start_date.toISOString().slice(0, 10);
+      const endStr = lv.end_date.toISOString().slice(0, 10);
+      if (dateStart && endStr < dateStart) continue;
+      if (dateEnd && startStr > dateEnd) continue;
+      leavesByUser.set(lv.user_id, [...(leavesByUser.get(lv.user_id) ?? []), lv]);
+    }
+    const otherCountByUser = new Map<string, number>();
+    for (const req of otherTickets) {
+      otherCountByUser.set(req.requester_user_id, (otherCountByUser.get(req.requester_user_id) ?? 0) + 1);
+    }
+
+    const round2 = (n: number) => Math.round(n * 100) / 100;
+    const rows = employees.map((emp) => {
+      const rawName = String(emp.employee_name ?? '').trim();
+      const isCodeAsName = !rawName || rawName === emp.employee_number || /^EMP-[A-Z0-9-]+$/i.test(rawName);
+      const displayName = (!isCodeAsName ? rawName : '') || (emp.user_id ? userById.get(emp.user_id) : '') || rawName || emp.employee_number;
+
+      const empOts = overtimeByEmp.get(emp.id) ?? [];
+      let otApprovedHours = 0; let otApprovedAmount = 0;
+      let otPendingHours = 0; let otPendingAmount = 0;
+      let otPaidHours = 0; let otPaidAmount = 0;
+      let otRejectedCount = 0;
+      for (const ot of empOts) {
+        const hrs = Number(ot.duration_hours ?? 0);
+        const amt = Number(ot.overtime_amount ?? 0);
+        if (ot.status === 'APPROVED') { otApprovedHours += hrs; otApprovedAmount += amt; }
+        else if (['SUBMITTED', 'VERIFIED_HR_STAFF'].includes(ot.status)) { otPendingHours += hrs; otPendingAmount += amt; }
+        else if (ot.status === 'PAID') { otPaidHours += hrs; otPaidAmount += amt; }
+        else if (ot.status === 'REJECTED') { otRejectedCount += 1; }
+      }
+
+      const empLeaves = emp.user_id ? (leavesByUser.get(emp.user_id) ?? []) : [];
+      let leaveApprovedDays = 0;
+      let leavePendingDays = 0;
+      let leaveRejectedCount = 0;
+      for (const lv of empLeaves) {
+        const days = Number(lv.working_days ?? 0);
+        if (['APPROVED', 'COMPLETED', 'CANCELLATION_PENDING'].includes(lv.status)) leaveApprovedDays += days;
+        else if (['PENDING_HR', 'REGISTERED', 'IN_PROGRESS'].includes(lv.status)) leavePendingDays += days;
+        else if (lv.status === 'REJECTED') leaveRejectedCount += 1;
+      }
+
+      const bal = emp.user_id ? balanceByUser.get(emp.user_id) : undefined;
+      return {
+        employee_id: emp.id,
+        user_id: emp.user_id,
+        employee_number: emp.employee_number,
+        employee_name: displayName,
+        employment_status: emp.employment_status,
+        leave: {
+          total_requests: empLeaves.length,
+          approved_days: leaveApprovedDays,
+          pending_days: leavePendingDays,
+          rejected_count: leaveRejectedCount,
+          quota: bal?.quota ?? leaveBalances.default_quota,
+          used_year: bal?.used ?? 0,
+          remaining_year: bal?.remaining ?? leaveBalances.default_quota,
+        },
+        overtime: {
+          total_requests: empOts.length,
+          approved_hours: round2(otApprovedHours),
+          approved_amount: round2(otApprovedAmount),
+          pending_hours: round2(otPendingHours),
+          pending_amount: round2(otPendingAmount),
+          paid_hours: round2(otPaidHours),
+          paid_amount: round2(otPaidAmount),
+          rejected_count: otRejectedCount,
+        },
+        other_requests_count: emp.user_id ? (otherCountByUser.get(emp.user_id) ?? 0) : 0,
+      };
+    });
+
+    const summary = rows.reduce(
+      (acc, r) => ({
+        total_employees: acc.total_employees + 1,
+        leave_requests: acc.leave_requests + r.leave.total_requests,
+        leave_approved_days: acc.leave_approved_days + r.leave.approved_days,
+        leave_pending_days: acc.leave_pending_days + r.leave.pending_days,
+        overtime_requests: acc.overtime_requests + r.overtime.total_requests,
+        overtime_approved_hours: round2(acc.overtime_approved_hours + r.overtime.approved_hours),
+        overtime_approved_amount: round2(acc.overtime_approved_amount + r.overtime.approved_amount),
+        overtime_pending_hours: round2(acc.overtime_pending_hours + r.overtime.pending_hours),
+        overtime_pending_amount: round2(acc.overtime_pending_amount + r.overtime.pending_amount),
+        overtime_paid_hours: round2(acc.overtime_paid_hours + r.overtime.paid_hours),
+        overtime_paid_amount: round2(acc.overtime_paid_amount + r.overtime.paid_amount),
+        other_requests: acc.other_requests + r.other_requests_count,
+      }),
+      {
+        total_employees: 0,
+        leave_requests: 0,
+        leave_approved_days: 0,
+        leave_pending_days: 0,
+        overtime_requests: 0,
+        overtime_approved_hours: 0,
+        overtime_approved_amount: 0,
+        overtime_pending_hours: 0,
+        overtime_pending_amount: 0,
+        overtime_paid_hours: 0,
+        overtime_paid_amount: 0,
+        other_requests: 0,
+      },
+    );
+
+    return { year: targetYear, summary, rows };
   }
 }
