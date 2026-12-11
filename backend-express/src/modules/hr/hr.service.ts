@@ -192,6 +192,21 @@ export class HrService {
     return { rate, amount: configured ? Math.round(rate * hours * 100) / 100 : 0, configured };
   }
 
+  private static computeOvertimeHoursFromTimes(startTime: string, endTime: string): number {
+    const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+    if (!timePattern.test(startTime) || !timePattern.test(endTime) || endTime <= startTime) {
+      throw new ValidationError('Jam mulai dan selesai lembur wajib valid, dan jam selesai harus setelah jam mulai.');
+    }
+    const [sh, sm] = startTime.split(':').map(Number);
+    const [eh, em] = endTime.split(':').map(Number);
+    const totalMinutes = (eh * 60 + em) - (sh * 60 + sm);
+    const hours = Math.round((totalMinutes / 60) * 100) / 100;
+    if (!Number.isFinite(hours) || hours <= 0 || hours > 16) {
+      throw new ValidationError('Durasi lembur harus lebih dari 0 menit hingga maksimal 16 jam.');
+    }
+    return hours;
+  }
+
   /** Tier 3: Edit pengajuan lembur milik sendiri sebelum diverifikasi (status masih SUBMITTED). */
   static async updateMyOvertime(companyId: string, userId: string, overtimeId: string, input: any) {
     await ensureHrTables();
@@ -204,10 +219,6 @@ export class HrService {
       throw new ConflictError('Pengajuan lembur sudah diverifikasi/diproses dan tidak dapat diubah lagi.');
     }
 
-    const hours = Number(input.duration_hours ?? 0);
-    if (!Number.isFinite(hours) || hours <= 0 || hours > 16) {
-      throw new ValidationError('Durasi lembur harus antara 0.5 hingga 16 jam.');
-    }
     if (!String(input.reason || '').trim()) {
       throw new ValidationError('Alasan lembur wajib diisi.');
     }
@@ -217,10 +228,7 @@ export class HrService {
     }
     const startTime = String(input.start_time || '').trim();
     const endTime = String(input.end_time || '').trim();
-    const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
-    if (!timePattern.test(startTime) || !timePattern.test(endTime) || endTime <= startTime) {
-      throw new ValidationError('Jam mulai dan selesai lembur wajib valid, dan jam selesai harus setelah jam mulai.');
-    }
+    const hours = this.computeOvertimeHoursFromTimes(startTime, endTime);
     const duplicate = await prisma.hr_overtime_request.findFirst({
       where: {
         id: { not: overtimeId },
@@ -263,10 +271,6 @@ export class HrService {
   static async submitOvertime(companyId: string, tenantId: string | null, userId: string, input: any) {
     await ensureHrTables();
     const emp = await this.getMyEmployeeOrThrow(companyId, userId);
-    const hours = Number(input.duration_hours ?? 0);
-    if (!Number.isFinite(hours) || hours <= 0 || hours > 16) {
-      throw new ValidationError('Durasi lembur harus antara 0.5 hingga 16 jam.');
-    }
     if (!String(input.reason || '').trim()) {
       throw new ValidationError('Alasan lembur wajib diisi.');
     }
@@ -276,10 +280,7 @@ export class HrService {
     }
     const startTime = String(input.start_time || '').trim();
     const endTime = String(input.end_time || '').trim();
-    const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
-    if (!timePattern.test(startTime) || !timePattern.test(endTime) || endTime <= startTime) {
-      throw new ValidationError('Jam mulai dan selesai lembur wajib valid, dan jam selesai harus setelah jam mulai.');
-    }
+    const hours = this.computeOvertimeHoursFromTimes(startTime, endTime);
     const duplicate = await prisma.hr_overtime_request.findFirst({
       where: {
         company_id: companyId,

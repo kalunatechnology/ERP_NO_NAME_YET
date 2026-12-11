@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import api from "@/lib/api/axios";
+import { useAuth } from "@/contexts/AuthContext";
 import { localDateKey } from "@/lib/utils";
 import { getApiErrorDetail } from "@/lib/api/project.api";
 import { loadHrEvidence, uploadHrEvidence } from "@/lib/api/hr-evidence.api";
@@ -30,6 +31,7 @@ import { EmployeeOvertimeDetailModal, LeavePolicyPanel } from "@/components/hr/H
 
 interface OvertimeItem {
   id: string;
+  user_id?: string;
   employee_id: string;
   employee_number?: string;
   employee_name?: string;
@@ -281,7 +283,33 @@ interface HrPayrollTabsProps {
   companyHasFinance?: boolean;
 }
 
+function computeOvertimeDuration(startTime: string, endTime: string) {
+  const [sh, sm] = String(startTime || "").split(":").map(Number);
+  const [eh, em] = String(endTime || "").split(":").map(Number);
+  if ([sh, sm, eh, em].some((n) => !Number.isFinite(n))) return { totalMinutes: 0, hours: 0, label: "Jam tidak valid" };
+  const totalMinutes = (eh * 60 + em) - (sh * 60 + sm);
+  if (totalMinutes <= 0) return { totalMinutes: 0, hours: 0, label: "Jam selesai harus > jam mulai" };
+  const hours = Math.round((totalMinutes / 60) * 100) / 100;
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
+  const label = h > 0 && m > 0 ? `${h} jam ${m} menit` : h > 0 ? `${h} jam` : `${m} menit`;
+  return { totalMinutes, hours, label };
+}
+
+function formatDurationWithMinutes(hoursValue: number | string | null | undefined, startTime?: string, endTime?: string) {
+  if (startTime && endTime) {
+    const computed = computeOvertimeDuration(startTime, endTime);
+    if (computed.totalMinutes > 0) return computed.label;
+  }
+  const totalMinutes = Math.round(Number(hoursValue ?? 0) * 60);
+  if (totalMinutes <= 0) return "0 menit";
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
+  return h > 0 && m > 0 ? `${h} jam ${m} menit` : h > 0 ? `${h} jam` : `${m} menit`;
+}
+
 export function HrPayrollTabs({ section, hrTier, financeTier, companyHasFinance = true }: HrPayrollTabsProps) {
+  const { user } = useAuth();
   const [loading, setLoading] = useState(true);
   const [myOvertimes, setMyOvertimes] = useState<OvertimeItem[]>([]);
   const [myOvertimePricing, setMyOvertimePricing] = useState<MyOvertimePricing>({ configured: false, overtime_hourly_rate: null });
@@ -452,13 +480,24 @@ export function HrPayrollTabs({ section, hrTier, financeTier, companyHasFinance 
     }
   };
 
+  const overtimeDuration = useMemo(() => computeOvertimeDuration(otForm.start_time, otForm.end_time), [otForm.start_time, otForm.end_time]);
+  const overtimeHourlyRate = Number(myOvertimePricing.overtime_hourly_rate ?? 0);
+  const overtimeHours = overtimeDuration.hours;
+  const overtimeTotalEstimate = myOvertimePricing.configured && overtimeHours > 0
+    ? Math.round(overtimeHourlyRate * overtimeHours * 100) / 100
+    : null;
+
   const handleSubmitOvertime = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (overtimeDuration.hours <= 0 || overtimeDuration.hours > 16) {
+      toast.error("Durasi lembur harus lebih dari 0 menit hingga maksimal 16 jam (periksa Jam Mulai & Jam Selesai).");
+      return;
+    }
     setSubmittingOt(true);
     try {
       await api.post("/api/v1/hr/overtimes/my", {
         ...otForm,
-        duration_hours: Number(otForm.duration_hours),
+        duration_hours: overtimeDuration.hours,
         evidence_url: overtimeEvidenceUrl || undefined,
       });
       toast.success("Pengajuan lembur berhasil dikirim.");
@@ -472,12 +511,6 @@ export function HrPayrollTabs({ section, hrTier, financeTier, companyHasFinance 
       setSubmittingOt(false);
     }
   };
-
-  const overtimeHourlyRate = Number(myOvertimePricing.overtime_hourly_rate ?? 0);
-  const overtimeHours = Number(otForm.duration_hours || 0);
-  const overtimeTotalEstimate = myOvertimePricing.configured && Number.isFinite(overtimeHours)
-    ? Math.round(overtimeHourlyRate * overtimeHours * 100) / 100
-    : null;
 
   if (loading) {
     return (
@@ -526,16 +559,13 @@ export function HrPayrollTabs({ section, hrTier, financeTier, companyHasFinance 
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Durasi (Jam)</label>
+                  <label className="block font-semibold text-slate-700 mb-1">Durasi (Otomatis)</label>
                   <input
-                    type="number"
-                    step="0.5"
-                    min="0.5"
-                    max="16"
-                    required
-                    value={otForm.duration_hours}
-                    onChange={(e) => setOtForm((p) => ({ ...p, duration_hours: e.target.value }))}
-                    className="w-full h-9 rounded-xl border border-slate-200 bg-slate-50 px-3"
+                    type="text"
+                    readOnly
+                    value={overtimeDuration.label}
+                    aria-label="Durasi lembur otomatis"
+                    className={`w-full h-9 rounded-xl border px-3 font-semibold ${overtimeDuration.hours > 0 && overtimeDuration.hours <= 16 ? "border-slate-200 bg-slate-100 text-slate-800" : "border-red-200 bg-red-50 text-red-700"}`}
                   />
                 </div>
                 <div>
@@ -714,7 +744,7 @@ export function HrPayrollTabs({ section, hrTier, financeTier, companyHasFinance 
             <div className="p-4 border-b border-slate-200 font-bold text-sm text-[#163D64]">
               Antrean &amp; Persetujuan Lembur (Tier 1 &amp; Tier 2 HR)
             </div>
-              <OvertimeReviewTable rows={companyOvertimes} employees={employees} defaultRate={Number(defaultOvertimeRate) || 0} mode="ops" onDetail={setSelectedOvertime} onReload={loadData} />
+              <OvertimeReviewTable rows={companyOvertimes} employees={employees} defaultRate={Number(defaultOvertimeRate) || 0} mode="ops" currentUserId={user?.id ? String(user.id) : undefined} onDetail={setSelectedOvertime} onReload={loadData} />
           </div>
 
           <div className="rounded-2xl border border-[#E2E8F0] bg-white overflow-hidden">
@@ -844,7 +874,7 @@ export function HrPayrollTabs({ section, hrTier, financeTier, companyHasFinance 
               <div className="p-4 border-b border-slate-200 font-bold text-sm text-[#163D64]">
                 Final Approval Lembur (Kepala HR Tier 1)
               </div>
-              <OvertimeReviewTable rows={companyOvertimes} employees={employees} defaultRate={Number(defaultOvertimeRate) || 0} mode="lead" onDetail={setSelectedOvertime} onReload={loadData} />
+              <OvertimeReviewTable rows={companyOvertimes} employees={employees} defaultRate={Number(defaultOvertimeRate) || 0} mode="lead" currentUserId={user?.id ? String(user.id) : undefined} onDetail={setSelectedOvertime} onReload={loadData} />
             </div>
           )}
 
@@ -1112,12 +1142,13 @@ const OVERTIME_STATUS_BADGE: Record<string, { label: string; className: string; 
 };
 
 function OvertimeReviewTable({
-  rows, employees, defaultRate = 0, mode, onDetail, onEdit, onReload,
+  rows, employees, defaultRate = 0, mode, currentUserId, onDetail, onEdit, onReload,
 }: {
   rows: OvertimeItem[];
   employees: EmployeeItem[];
   defaultRate?: number;
   mode: "ops" | "lead" | "personal";
+  currentUserId?: string;
   onDetail: (row: OvertimeItem) => void;
   onEdit?: (row: OvertimeItem) => void;
   onReload: () => Promise<void>;
@@ -1203,7 +1234,7 @@ function OvertimeReviewTable({
               return <tr key={row.id} className="align-top hover:bg-slate-50/70">
                 {mode !== "personal" && <td className="px-4 py-3"><div className="font-semibold text-slate-900">{overtimeEmployeeLabel({ employee_name: employee?.employee_name ?? row.employee_name, employee_number: employee?.employee_number ?? row.employee_number })}</div><div className="mt-1 font-mono text-[10px] text-slate-400">{row.id.slice(0, 8)}</div></td>}
                 <td className="whitespace-nowrap px-4 py-3"><div className="font-semibold text-slate-800">{String(row.work_date).slice(0, 10)}</div><div className="mt-1 text-slate-500">{row.start_time || "—"}–{row.end_time || "—"}</div>{duplicateTime&&<span className="mt-1 inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-[9px] font-bold text-amber-800">Jam tumpang tindih</span>}</td>
-                <td className="whitespace-nowrap px-4 py-3 font-semibold text-slate-700">{row.duration_hours} jam</td>
+                <td className="whitespace-nowrap px-4 py-3 font-semibold text-slate-700">{formatDurationWithMinutes(row.duration_hours, row.start_time, row.end_time)}</td>
                 <td className="whitespace-nowrap px-4 py-3"><div className="text-slate-500">{price ? `${formatIdr(price.rate)}/jam` : "Tarif belum tersedia"}</div><div className="mt-1 font-bold text-[#0876CD]">{price ? formatIdr(price.amount) : "Belum dihitung"}</div></td>
                 <td className="max-w-[300px] px-4 py-3"><div className="line-clamp-2 font-medium text-slate-800">{row.reason || "—"}</div><div className="mt-1 line-clamp-1 text-[10px] text-slate-500">{row.project_id ? `${row.project_code || ""} ${row.project_name || ""}`.trim() : "Proyek tidak tertaut"}</div></td>
                 <td className="px-4 py-3">
@@ -1226,11 +1257,14 @@ function OvertimeReviewTable({
                       <span title="Pengajuan lembur sudah diverifikasi/diproses dan tidak dapat diubah" className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-semibold text-slate-500"><Lock size={12}/>Terkunci</span>
                     )
                   )}
-                  {mode === "ops" && row.status === "SUBMITTED" && <button type="button" disabled={!price || busyId === row.id} onClick={() => void runAction(row, "verify")} className="h-8 rounded-lg bg-[#0876CD] px-2.5 font-semibold text-white disabled:opacity-50">Verifikasi</button>}
-                  {mode !== "personal" && canDecide && <>
+                  {mode === "ops" && row.status === "SUBMITTED" && (!currentUserId || row.user_id !== currentUserId) && <button type="button" disabled={!price || busyId === row.id} onClick={() => void runAction(row, "verify")} className="h-8 rounded-lg bg-[#0876CD] px-2.5 font-semibold text-white disabled:opacity-50">Verifikasi</button>}
+                  {mode !== "personal" && canDecide && (!currentUserId || row.user_id !== currentUserId) && <>
                     <button type="button" disabled={!price || busyId === row.id} onClick={() => void runAction(row, "approve")} className="h-8 rounded-lg bg-emerald-600 px-2.5 font-semibold text-white disabled:opacity-50">{busyId === row.id ? "Menyimpan…" : "ACC"}</button>
                     <button type="button" disabled={busyId === row.id} onClick={() => void runAction(row, "reject")} className="h-8 rounded-lg bg-red-600 px-2.5 font-semibold text-white disabled:opacity-50">Tolak</button>
                   </>}
+                  {mode !== "personal" && canDecide && Boolean(currentUserId && row.user_id === currentUserId) && (
+                    <span className="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 text-[11px] font-semibold text-amber-800"><Lock size={11}/>ACC oleh Direktur</span>
+                  )}
                 </div></td>
               </tr>;
             })}
@@ -1379,18 +1413,13 @@ function EditOvertimeModal({
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const durationHours = useMemo(() => {
-    const [sh, sm] = startTime.split(":").map(Number);
-    const [eh, em] = endTime.split(":").map(Number);
-    if ([sh, sm, eh, em].some((n) => !Number.isFinite(n))) return 0;
-    const diff = ((eh * 60 + em) - (sh * 60 + sm)) / 60;
-    return diff > 0 ? Math.round(diff * 100) / 100 : 0;
-  }, [startTime, endTime]);
+  const duration = useMemo(() => computeOvertimeDuration(startTime, endTime), [startTime, endTime]);
+  const durationHours = duration.hours;
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (durationHours <= 0 || durationHours > 16) {
-      toast.error("Durasi lembur harus antara 0.5 hingga 16 jam.");
+      toast.error("Durasi lembur harus lebih dari 0 menit hingga maksimal 16 jam.");
       return;
     }
     if (!reason.trim()) {
@@ -1442,7 +1471,7 @@ function EditOvertimeModal({
             </label>
           </div>
           <div className="rounded-lg bg-slate-50 px-3 py-2 text-slate-700">
-            Durasi terhitung: <strong>{durationHours} jam</strong>
+            Durasi terhitung: <strong>{duration.label}</strong>
           </div>
           <label className="flex flex-col gap-1">
             <span className="font-semibold text-slate-700">Alasan / Pekerjaan Lembur</span>
