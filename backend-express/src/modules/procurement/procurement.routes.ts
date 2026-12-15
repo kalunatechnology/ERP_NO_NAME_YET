@@ -13,6 +13,8 @@ import { createCrudRouter } from '../../utils/crud-factory';
 import { ForbiddenError, NotFoundError, ValidationError } from '../../utils/errors';
 import { matchPurchaseOrder } from './three-way-match.service';
 import { postStockMove } from '../inventory/stock-posting.service';
+import { requireModulePermission, requireModuleTier } from '../../middlewares/rbac.middleware';
+import { enforceSoD } from '../../middleware/sod.middleware';
 
 export const procurementRouter = Router();
 
@@ -25,7 +27,10 @@ export const procurementRouter = Router();
  * Data/side effects: Uses Prisma model(s) `proc_rfq` in the handler path.
  * Errors: Expected failures are forwarded to the global error middleware through `next` or the route's explicit error response.
  */
-procurementRouter.post('/purchase-requisitions/:id/convert-to-rfq', async (req: Request, res: Response, next: NextFunction) => {
+procurementRouter.post(
+  '/purchase-requisitions/:id/convert-to-rfq',
+  requireModulePermission('PROCUREMENT', 'write'),
+  async (req: Request, res: Response, next: NextFunction) => {
   try {
     if (!req.companyId) throw new ForbiddenError('Pilih company sebelum mengakses procurement.');
     const requisition = await prisma.proc_purchase_requisition.findFirst({ where: { id: req.params.id, company_id: req.companyId } });
@@ -61,7 +66,21 @@ procurementRouter.post('/purchase-requisitions/:id/convert-to-rfq', async (req: 
  * Data/side effects: Uses Prisma model(s) `proc_three_way_match` in the handler path.
  * Errors: Expected failures are forwarded to the global error middleware through `next` or the route's explicit error response.
  */
-procurementRouter.post('/purchase-orders/:id/three-way-match', async (req: Request, res: Response, next: NextFunction) => {
+procurementRouter.post(
+  '/purchase-orders/:id/three-way-match',
+  requireModulePermission('PROCUREMENT', 'approve'),
+  requireModuleTier('PROCUREMENT', 2),
+  enforceSoD({
+    getCreatorId: async (req) => {
+      const po = await prisma.proc_purchase_order.findFirst({
+        where: { id: req.params.id, company_id: req.companyId },
+        select: { created_by_id: true },
+      });
+      return po?.created_by_id ?? null;
+    },
+    action: 'three_way_match',
+  }),
+  async (req: Request, res: Response, next: NextFunction) => {
   try {
     if (!req.companyId) throw new ForbiddenError('Pilih company sebelum mengakses procurement.');
     const match = await matchPurchaseOrder(req.params.id, String(req.body.goods_receipt_id ?? ''), String(req.body.supplier_invoice_id ?? ''), req.companyId, req.user!.id);
@@ -76,12 +95,87 @@ procurementRouter.use('/purchase-requisitions', createCrudRouter({ modelName: 'p
 procurementRouter.use('/purchase-requisition-lines', createCrudRouter({ modelName: 'proc_purchase_requisition_line', searchFields: ['description'] }));
 procurementRouter.use('/rfqs', createCrudRouter({ modelName: 'proc_rfq' }));
 procurementRouter.use('/supplier-quotations', createCrudRouter({ modelName: 'proc_supplier_quotation', searchFields: ['quotation_reference'] }));
-procurementRouter.use('/purchase-orders', createCrudRouter({ modelName: 'proc_purchase_order', searchFields: ['po_number'] }));
-procurementRouter.use('/purchase-order-lines', createCrudRouter({ modelName: 'proc_purchase_order_line', searchFields: ['description'] }));
-procurementRouter.post('/goods-receipts/:id/post', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const companyId = req.companyId || String(req.header('X-Company-ID') || '').trim();
-    if (!companyId) throw new ForbiddenError('Company ID wajib diisi.');
+procurementRouter.use('/purchase-orders', createCrudRouter({
+  modelName: 'proc_purchase_order',
+  searchFields: ['po_number'],
+  beforeCreate: (_req, data) => {
+    const { status: _s, ...rest } = data;
+    return { ...rest, status: 'DRAFT' };
+  },
+  beforeUpdate: (_req, data, existing) => {
+    const currentStatus = String(existing?.status || '').toUpperCase();
+    if (['APPROVED', 'POSTED', 'COMPLETED', 'CLOSED', 'CANCELLED'].includes(currentStatus)) {
+      throw new ValidationError(`Purchase Order berstatus ${currentStatus} tidak dapat diubah melalui CRUD generik.`);
+    }
+    const { status: _s, total_amount: _ta, subtotal: _st, ...rest } = data;
+    return rest;
+  },
+  beforeDelete: (_req, existing) => {
+    const currentStatus = String(existing?.status || '').toUpperCase();
+    if (currentStatus !== 'DRAFT') {
+      throw new ValidationError(`Purchase Order berstatus ${currentStatus} tidak dapat dihapus.`);
+    }
+  },
+}));
+procurementRouter.use('/purchase-order-lines', createCrudRouter({
+  modelName: 'proc_purchase_order_line',
+  searchFields: ['description'],
+  beforeCreate: async (req, data) => {
+    const poId = String(data?.purchase_order_id || '').trim();
+    if (poId) {
+      const po = await prisma.proc_purchase_order.findFirst({
+        where: { id: poId, company_id: req.companyId },
+        select: { status: true },
+      });
+      if (!po) throw new NotFoundError('PurchaseOrder');
+      if (String(po.status || '').toUpperCase() !== 'DRAFT') {
+        throw new ValidationError('Tidak dapat menambah baris pada Purchase Order yang bukan DRAFT.');
+      }
+    }
+    return data;
+  },
+  beforeUpdate: async (req, data, existing) => {
+    if (existing?.purchase_order_id) {
+      const po = await prisma.proc_purchase_order.findFirst({
+        where: { id: existing.purchase_order_id, company_id: req.companyId },
+        select: { status: true },
+      });
+      if (po && String(po.status || '').toUpperCase() !== 'DRAFT') {
+        throw new ValidationError('Baris Purchase Order yang sudah disetujui/diposting tidak dapat diubah.');
+      }
+    }
+    return data;
+  },
+  beforeDelete: async (req, existing) => {
+    if (existing?.purchase_order_id) {
+      const po = await prisma.proc_purchase_order.findFirst({
+        where: { id: existing.purchase_order_id, company_id: req.companyId },
+        select: { status: true },
+      });
+      if (po && String(po.status || '').toUpperCase() !== 'DRAFT') {
+        throw new ValidationError('Baris Purchase Order yang sudah disetujui/diposting tidak dapat dihapus.');
+      }
+    }
+  },
+}));
+procurementRouter.post(
+  '/goods-receipts/:id/post',
+  requireModulePermission('PROCUREMENT', 'approve'),
+  requireModuleTier('PROCUREMENT', 2),
+  enforceSoD({
+    getCreatorId: async (req) => {
+      const gr = await prisma.proc_goods_receipt.findFirst({
+        where: { id: req.params.id, company_id: req.companyId },
+        select: { created_by_id: true },
+      });
+      return gr?.created_by_id ?? null;
+    },
+    action: 'post_goods_receipt',
+  }),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const companyId = req.companyId;
+      if (!companyId) throw new ForbiddenError('Pilih company sebelum mengakses procurement.');
     const userId = req.user!.id;
 
     const result = await prisma.$transaction(async (tx) => {
@@ -175,6 +269,27 @@ procurementRouter.post('/goods-receipts/:id/post', async (req: Request, res: Res
   }
 });
 
-procurementRouter.use('/goods-receipts', createCrudRouter({ modelName: 'proc_goods_receipt', searchFields: ['receipt_number'] }));
+procurementRouter.use('/goods-receipts', createCrudRouter({
+  modelName: 'proc_goods_receipt',
+  searchFields: ['receipt_number'],
+  beforeCreate: (_req, data) => {
+    const { status: _s, ...rest } = data;
+    return { ...rest, status: 'DRAFT' };
+  },
+  beforeUpdate: (_req, data, existing) => {
+    const currentStatus = String(existing?.status || '').toUpperCase();
+    if (['POSTED', 'COMPLETED'].includes(currentStatus)) {
+      throw new ValidationError(`Goods Receipt berstatus ${currentStatus} tidak dapat diubah.`);
+    }
+    const { status: _s, ...rest } = data;
+    return rest;
+  },
+  beforeDelete: (_req, existing) => {
+    const currentStatus = String(existing?.status || '').toUpperCase();
+    if (['POSTED', 'COMPLETED'].includes(currentStatus)) {
+      throw new ValidationError(`Goods Receipt berstatus ${currentStatus} tidak dapat dihapus.`);
+    }
+  },
+}));
 procurementRouter.use('/goods-receipt-lines', createCrudRouter({ modelName: 'proc_goods_receipt_line', searchFields: ['description'] }));
 procurementRouter.use('/three-way-matches', createCrudRouter({ modelName: 'proc_three_way_match', readOnly: true }));

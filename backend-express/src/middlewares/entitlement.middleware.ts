@@ -97,7 +97,7 @@ export function requireModuleAccess(moduleCode: string, mode: 'read' | 'write' =
         || /\/(?:bulk-delete)(?:\/|$)/.test(requestPath)
         ? 'DELETE'
         : req.method.toUpperCase() === 'POST'
-          && /\/(?:approve|reject|execute|close|post|reverse|verify|authorize|validate|disburse|review|decide|archive)(?:-[^/?]+)*(?:\/|$)/.test(requestPath)
+          && /\/(?:approve|reject|execute|close|post|reverse|verify|authorize|validate|disburse|review|decide|archive|draw|reopen)(?:-[^/?]+)*(?:\/|$)/.test(requestPath)
           ? 'APPROVE'
           : null;
 

@@ -19,7 +19,7 @@ import { CRMService } from '../crm/crm.service';
 export const masterDataRouter = Router();
 
 masterDataRouter.use((req, res, next) => {
-  if (req.method.toUpperCase() !== 'DELETE') return next();
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase())) return next();
   return requireRole(
     RoleCode.COMPANY_ADMIN,
     RoleCode.FINANCE,
@@ -31,6 +31,11 @@ masterDataRouter.use((req, res, next) => {
     RoleCode.SUPERVISOR,
   )(req, res, next);
 });
+
+const requireMasterDataWriteRoles = (...roles: string[]) => (req: Request, res: Response, next: NextFunction) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase())) return next();
+  return requireRole(...roles)(req, res, next);
+};
 
 const isActiveSales = (req: Request) => String(req.user?.active_role_code ?? '').trim().toUpperCase().replace(/^ROLE-/, '') === RoleCode.SALES;
 const ownPartyWriteScope = (req: Request) => {
@@ -245,7 +250,10 @@ export async function ensureCompanyDepartmentsAndCostCenters(companyId: string, 
  * Data/side effects: Uses Prisma model(s) `master_customer_profile` in the handler path.
  * Errors: Expected failures are forwarded to the global error middleware through `next` or the route's explicit error response.
  */
-masterDataRouter.post('/customer-profiles/set-credit-limit', async (req: Request, res: Response, next: NextFunction) => {
+masterDataRouter.post(
+  '/customer-profiles/set-credit-limit',
+  requireRole(RoleCode.COMPANY_ADMIN, RoleCode.FINANCE, RoleCode.DIRECTOR),
+  async (req: Request, res: Response, next: NextFunction) => {
   try {
     if (!req.companyId) throw new ForbiddenError('Pilih company sebelum mengakses master data.');
     const companyId = req.companyId;
@@ -332,7 +340,26 @@ masterDataRouter.use('/parties', createCrudRouter({ modelName: 'master_party', s
 masterDataRouter.use('/party-roles', createCrudRouter({ modelName: 'master_party_role', ...partyWriteOwnershipHooks, writeAccessWhere: ownPartyWriteScope }));
 masterDataRouter.use('/contacts', createCrudRouter({ modelName: 'master_contact', searchFields: ['contact_name', 'email', 'phone'], ...partyWriteOwnershipHooks, writeAccessWhere: ownPartyWriteScope }));
 masterDataRouter.use('/addresses', createCrudRouter({ modelName: 'master_address', searchFields: ['address_line1', 'city'], ...partyWriteOwnershipHooks, writeAccessWhere: ownPartyWriteScope }));
-masterDataRouter.use('/customer-profiles', createCrudRouter({ modelName: 'master_customer_profile', ...partyWriteOwnershipHooks, writeAccessWhere: ownPartyWriteScope }));
+masterDataRouter.use('/customer-profiles', createCrudRouter({
+  modelName: 'master_customer_profile',
+  beforeCreate: (req, data) => {
+    const base = partyWriteOwnershipHooks.beforeCreate(req, data);
+    if (isActiveSales(req)) {
+      const { credit_limit: _cl, credit_hold: _ch, ...rest } = base;
+      return rest;
+    }
+    return base;
+  },
+  beforeUpdate: (req, data, existing) => {
+    const base = partyWriteOwnershipHooks.beforeUpdate(req, data, existing);
+    if (isActiveSales(req)) {
+      const { credit_limit: _cl, credit_hold: _ch, ...rest } = base;
+      return rest;
+    }
+    return base;
+  },
+  writeAccessWhere: ownPartyWriteScope,
+}));
 masterDataRouter.use('/supplier-profiles', createCrudRouter({ modelName: 'master_supplier_profile', ...partyWriteOwnershipHooks, writeAccessWhere: ownPartyWriteScope }));
 masterDataRouter.use('/product-categories', requireModuleAccess('INVENTORY'), createCrudRouter({
   modelName: 'master_product_category', searchFields: ['category_name', 'category_code'],
@@ -357,7 +384,7 @@ masterDataRouter.use('/product-categories', requireModuleAccess('INVENTORY'), cr
     if (count) throw new ConflictError('Kategori masih digunakan produk. Ubah statusnya menjadi INACTIVE agar riwayat produk tetap utuh.');
   },
 }));
-masterDataRouter.use('/uoms', createCrudRouter({ modelName: 'master_uom', searchFields: ['uom_name', 'uom_code'] }));
+masterDataRouter.use('/uoms', requireMasterDataWriteRoles(RoleCode.COMPANY_ADMIN, RoleCode.OPERATIONAL_MANAGER, RoleCode.SUPERVISOR, RoleCode.DIRECTOR), createCrudRouter({ modelName: 'master_uom', searchFields: ['uom_name', 'uom_code'] }));
 masterDataRouter.use('/products', requireModuleAccess('INVENTORY'), createCrudRouter({
   modelName: 'master_product', searchFields: ['product_name', 'product_code'],
   beforeCreate: async (req, data) => {
@@ -395,17 +422,17 @@ masterDataRouter.use('/products', requireModuleAccess('INVENTORY'), createCrudRo
     throw new ConflictError('Produk master tidak dapat dihapus permanen. Ubah statusnya menjadi INACTIVE agar riwayat transaksi tetap utuh.');
   },
 }));
-masterDataRouter.use('/currencies', createCrudRouter({ modelName: 'master_currency', searchFields: ['currency_code', 'currency_name'] }));
-masterDataRouter.use('/exchange-rates', createCrudRouter({ modelName: 'master_exchange_rate' }));
-masterDataRouter.use('/payment-terms', createCrudRouter({ modelName: 'master_payment_term', searchFields: ['term_name', 'term_code'] }));
-masterDataRouter.use('/tax-codes', createCrudRouter({ modelName: 'master_tax_code', searchFields: ['tax_name', 'tax_code'] }));
+masterDataRouter.use('/currencies', requireMasterDataWriteRoles(RoleCode.COMPANY_ADMIN, RoleCode.FINANCE, RoleCode.DIRECTOR), createCrudRouter({ modelName: 'master_currency', searchFields: ['currency_code', 'currency_name'] }));
+masterDataRouter.use('/exchange-rates', requireMasterDataWriteRoles(RoleCode.COMPANY_ADMIN, RoleCode.FINANCE, RoleCode.DIRECTOR), createCrudRouter({ modelName: 'master_exchange_rate' }));
+masterDataRouter.use('/payment-terms', requireMasterDataWriteRoles(RoleCode.COMPANY_ADMIN, RoleCode.FINANCE, RoleCode.DIRECTOR), createCrudRouter({ modelName: 'master_payment_term', searchFields: ['term_name', 'term_code'] }));
+masterDataRouter.use('/tax-codes', requireMasterDataWriteRoles(RoleCode.COMPANY_ADMIN, RoleCode.FINANCE, RoleCode.DIRECTOR), createCrudRouter({ modelName: 'master_tax_code', searchFields: ['tax_name', 'tax_code'] }));
 // =============================================================================
 // DYNAMIC DEPARTMENTS, DIVISIONS & COST CENTERS (core_department + master sync)
 // =============================================================================
 
 masterDataRouter.get('/departments', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const companyId = req.companyId || (req.headers['x-company-id'] as string) || '';
+    const companyId = req.companyId || '';
     if (!companyId) {
       res.json({ success: true, count: 0, results: [], data: [] });
       return;
@@ -502,9 +529,9 @@ masterDataRouter.get('/departments', async (req: Request, res: Response, next: N
   }
 });
 
-masterDataRouter.post('/departments', async (req: Request, res: Response, next: NextFunction) => {
+masterDataRouter.post('/departments', requireRole(RoleCode.COMPANY_ADMIN, RoleCode.DIRECTOR), async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const companyId = req.companyId || (req.headers['x-company-id'] as string) || '';
+    const companyId = req.companyId || '';
     if (!companyId) throw new ForbiddenError('Pilih company terlebih dahulu untuk membuat Departemen / Divisi.');
 
     const rawCode = String(req.body.code ?? req.body.department_code ?? '').trim().toUpperCase();
@@ -517,6 +544,19 @@ masterDataRouter.post('/departments', async (req: Request, res: Response, next: 
         ? 'DIVISION'
         : 'DEPARTMENT';
     const managerUserId = req.body.manager_user_id ? String(req.body.manager_user_id).trim() : null;
+    if (managerUserId) {
+      const validManager = await prisma.iam_user.findFirst({
+        where: {
+          id: managerUserId,
+          is_active: true,
+          ...(req.tenantId ? { tenant_id: req.tenantId } : {}),
+        },
+        select: { id: true },
+      });
+      if (!validManager) {
+        throw new ValidationError('Manager user tidak ditemukan atau tidak berada pada tenant aktif.');
+      }
+    }
     const isCostCenter = req.body.is_cost_center !== undefined ? Boolean(req.body.is_cost_center) : true;
     const isActive = req.body.is_active !== undefined ? Boolean(req.body.is_active) : String(req.body.status ?? 'ACTIVE').toUpperCase() !== 'INACTIVE';
 
@@ -650,7 +690,7 @@ masterDataRouter.post('/departments', async (req: Request, res: Response, next: 
 
 const updateDepartmentHandler = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const companyId = req.companyId || (req.headers['x-company-id'] as string) || '';
+    const companyId = req.companyId || '';
     if (!companyId) throw new ForbiddenError('Pilih company terlebih dahulu.');
 
     const existing = await (prisma as any).core_department.findFirst({
@@ -830,16 +870,16 @@ const updateDepartmentHandler = async (req: Request, res: Response, next: NextFu
   }
 };
 
-masterDataRouter.put('/departments/:id', (req, res, next) =>
+masterDataRouter.put('/departments/:id', requireRole(RoleCode.COMPANY_ADMIN, RoleCode.DIRECTOR), (req, res, next) =>
   req.params.id === 'bulk-update' ? next() : updateDepartmentHandler(req, res, next),
 );
-masterDataRouter.patch('/departments/:id', (req, res, next) =>
+masterDataRouter.patch('/departments/:id', requireRole(RoleCode.COMPANY_ADMIN, RoleCode.DIRECTOR), (req, res, next) =>
   req.params.id === 'bulk-update' ? next() : updateDepartmentHandler(req, res, next),
 );
 
-masterDataRouter.delete('/departments/:id', async (req: Request, res: Response, next: NextFunction) => {
+masterDataRouter.delete('/departments/:id', requireRole(RoleCode.COMPANY_ADMIN, RoleCode.DIRECTOR), async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const companyId = req.companyId || (req.headers['x-company-id'] as string) || '';
+    const companyId = req.companyId || '';
     if (!companyId) throw new ForbiddenError('Pilih company terlebih dahulu.');
 
     const existing = await (prisma as any).core_department.findFirst({
@@ -884,7 +924,7 @@ masterDataRouter.delete('/departments/:id', async (req: Request, res: Response, 
 
 masterDataRouter.get('/cost-centers', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const companyId = req.companyId || (req.headers['x-company-id'] as string) || '';
+    const companyId = req.companyId || '';
     if (companyId) {
       await ensureCompanyDepartmentsAndCostCenters(companyId, req.tenantId);
     }
@@ -894,9 +934,9 @@ masterDataRouter.get('/cost-centers', async (req: Request, res: Response, next: 
   }
 });
 
-masterDataRouter.use('/cost-centers', createCrudRouter({ modelName: 'master_cost_center', searchFields: ['cost_center_name', 'cost_center_code'] }));
-masterDataRouter.use('/departments', createCrudRouter({ modelName: 'master_department', searchFields: ['department_name', 'department_code'] }));
-masterDataRouter.use('/employees', createCrudRouter({ modelName: 'master_employee', searchFields: ['employee_name', 'employee_number', 'email'] }));
+masterDataRouter.use('/cost-centers', requireMasterDataWriteRoles(RoleCode.COMPANY_ADMIN, RoleCode.FINANCE, RoleCode.DIRECTOR), createCrudRouter({ modelName: 'master_cost_center', searchFields: ['cost_center_name', 'cost_center_code'] }));
+masterDataRouter.use('/departments', requireMasterDataWriteRoles(RoleCode.COMPANY_ADMIN, RoleCode.DIRECTOR), createCrudRouter({ modelName: 'master_department', searchFields: ['department_name', 'department_code'] }));
+masterDataRouter.use('/employees', requireMasterDataWriteRoles(RoleCode.COMPANY_ADMIN, RoleCode.OPERATIONAL_MANAGER, RoleCode.DIRECTOR), createCrudRouter({ modelName: 'master_employee', searchFields: ['employee_name', 'employee_number', 'email'] }));
 masterDataRouter.use('/warehouses', requireModuleAccess('INVENTORY'), createCrudRouter({
   modelName: 'master_warehouse', searchFields: ['warehouse_name', 'warehouse_code'],
   beforeCreate: async (req, data) => {
@@ -944,8 +984,8 @@ masterDataRouter.use('/warehouse-locations', requireModuleAccess('INVENTORY'), c
     if (serialCount) throw new ConflictError('Lokasi masih digunakan nomor seri. Nonaktifkan lokasi agar riwayat tetap utuh.');
   },
 }));
-masterDataRouter.use('/work-centers', createCrudRouter({ modelName: 'master_work_center', searchFields: ['work_center_name', 'work_center_code'] }));
-masterDataRouter.use('/machines', createCrudRouter({ modelName: 'master_machine', searchFields: ['machine_name', 'machine_code'] }));
+masterDataRouter.use('/work-centers', requireMasterDataWriteRoles(RoleCode.COMPANY_ADMIN, RoleCode.OPERATIONAL_MANAGER, RoleCode.SUPERVISOR, RoleCode.DIRECTOR), createCrudRouter({ modelName: 'master_work_center', searchFields: ['work_center_name', 'work_center_code'] }));
+masterDataRouter.use('/machines', requireMasterDataWriteRoles(RoleCode.COMPANY_ADMIN, RoleCode.OPERATIONAL_MANAGER, RoleCode.SUPERVISOR, RoleCode.DIRECTOR), createCrudRouter({ modelName: 'master_machine', searchFields: ['machine_name', 'machine_code'] }));
 
 const DEFAULT_COMPANY_BRANDS: Array<{
   brand_code: string;
@@ -1001,7 +1041,7 @@ export async function ensureCompanyBrands(companyId: string, tenantId?: string |
 
 masterDataRouter.get('/brands', async (req: Request, _res: Response, next: NextFunction) => {
   try {
-    const companyId = req.companyId || (req.headers['x-company-id'] as string) || '';
+    const companyId = req.companyId || '';
     if (companyId) {
       await ensureCompanyBrands(companyId, req.tenantId);
     }
@@ -1011,9 +1051,9 @@ masterDataRouter.get('/brands', async (req: Request, _res: Response, next: NextF
   }
 });
 
-masterDataRouter.delete('/brands/:id', async (req: Request, res: Response, next: NextFunction) => {
+masterDataRouter.delete('/brands/:id', requireRole(RoleCode.COMPANY_ADMIN, RoleCode.DIRECTOR), async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const companyId = req.companyId || (req.headers['x-company-id'] as string) || '';
+    const companyId = req.companyId || '';
     const brandId = String(req.params.id || '').trim();
     if (!companyId || !brandId) {
       throw new ValidationError('ID Brand dan Company wajib tersedia.');
@@ -1061,7 +1101,7 @@ masterDataRouter.delete('/brands/:id', async (req: Request, res: Response, next:
   }
 });
 
-masterDataRouter.use('/brands', createCrudRouter({
+masterDataRouter.use('/brands', requireMasterDataWriteRoles(RoleCode.COMPANY_ADMIN, RoleCode.DIRECTOR), createCrudRouter({
   modelName: 'master_brand',
   searchFields: ['brand_code', 'brand_name', 'origin_domain', 'description'],
   defaultSort: { field: 'brand_name', order: 'asc' },

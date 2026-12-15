@@ -104,9 +104,12 @@ function getErpAuthHeaders(): Record<string, string> {
   return headers;
 }
 
+const fetchWithSession: typeof fetch = (input, init = {}) =>
+  fetch(input, { credentials: 'include', ...init });
+
 export async function getMarbotStatus(signal?: AbortSignal): Promise<MarbotStatus> {
   const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://127.0.0.1:8001';
-  const response = await fetch(`${baseUrl}/api/v1/marbot/status`, {
+  const response = await fetchWithSession(`${baseUrl}/api/v1/marbot/status`, {
     method: 'GET',
     headers: getErpAuthHeaders(),
     signal,
@@ -118,14 +121,14 @@ export async function getMarbotStatus(signal?: AbortSignal): Promise<MarbotStatu
 
 export async function getNativeConversations(signal?: AbortSignal): Promise<Array<{ id: string; title: string }>> {
   const base = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://127.0.0.1:8001';
-  const response = await fetch(`${base}/api/v1/marbot/conversations`, { headers: getErpAuthHeaders(), signal });
+  const response = await fetchWithSession(`${base}/api/v1/marbot/conversations`, { headers: getErpAuthHeaders(), signal });
   if (!response.ok) throw new Error('Riwayat percakapan belum dapat dimuat.');
   return (await response.json()).data;
 }
 
 export async function getNativeConversation(id: string, signal?: AbortSignal): Promise<ChatMessage[]> {
   const base = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://127.0.0.1:8001';
-  const response = await fetch(`${base}/api/v1/marbot/conversations/${encodeURIComponent(id)}`, { headers: getErpAuthHeaders(), signal });
+  const response = await fetchWithSession(`${base}/api/v1/marbot/conversations/${encodeURIComponent(id)}`, { headers: getErpAuthHeaders(), signal });
   if (!response.ok) throw new Error('Percakapan tidak tersedia untuk sesi ini.');
   const payload = await response.json();
   return payload.data.messages.map((message: { id: string; role: ChatMessage['role']; content: string; created_at: string; metadata?: { action?: MarbotAction; result?: string; verified?: boolean } }) => {
@@ -158,7 +161,7 @@ export async function streamChatCompletion({
       'Content-Type': 'application/json',
     };
 
-    const response = await fetch(url, {
+    const response = await fetchWithSession(url, {
       method: 'POST',
       headers,
       body: JSON.stringify({
@@ -237,7 +240,7 @@ export async function getConversations(
   callerToken: string = DEFAULT_CALLER_CONFIG.callerToken
 ): Promise<Conversation[]> {
   const url = `${getBaseUrl()}/api/v1/conversations`;
-  const res = await fetch(url, {
+  const res = await fetchWithSession(url, {
     method: 'GET',
     headers: {
       'Authorization': `Bearer ${callerToken}`,
@@ -270,7 +273,7 @@ export async function createConversation(
     headers['X-External-User-Id'] = externalUserId;
   }
 
-  const res = await fetch(url, {
+  const res = await fetchWithSession(url, {
     method: 'POST',
     headers,
     body: JSON.stringify(title ? { title } : {}),
@@ -292,7 +295,7 @@ export async function getConversationDetail(
   callerToken: string = DEFAULT_CALLER_CONFIG.callerToken
 ): Promise<ConversationDetail> {
   const url = `${getBaseUrl()}/api/v1/conversations/${conversationId}`;
-  const res = await fetch(url, {
+  const res = await fetchWithSession(url, {
     method: 'GET',
     headers: {
       'Authorization': `Bearer ${callerToken}`,
@@ -316,7 +319,7 @@ export async function deleteConversation(
   callerToken: string = DEFAULT_CALLER_CONFIG.callerToken
 ): Promise<boolean> {
   const url = `${getBaseUrl()}/api/v1/conversations/${conversationId}`;
-  const res = await fetch(url, {
+  const res = await fetchWithSession(url, {
     method: 'DELETE',
     headers: {
       'Authorization': `Bearer ${callerToken}`,
@@ -338,7 +341,7 @@ export async function getKnowledgeDocuments(
   callerToken: string = DEFAULT_CALLER_CONFIG.callerToken
 ): Promise<KnowledgeDocument[]> {
   const url = `${getBaseUrl()}/api/v1/knowledge`;
-  const res = await fetch(url, {
+  const res = await fetchWithSession(url, {
     method: 'GET',
     headers: {
       'Authorization': `Bearer ${callerToken}`,
@@ -363,7 +366,7 @@ export async function addTextKnowledge(
   callerToken: string = DEFAULT_CALLER_CONFIG.callerToken
 ): Promise<KnowledgeDocument> {
   const url = `${getBaseUrl()}/api/v1/knowledge/text`;
-  const res = await fetch(url, {
+  const res = await fetchWithSession(url, {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${callerToken}`,
@@ -393,7 +396,7 @@ export async function uploadKnowledgeDocument(
   formData.append('file', file);
   if (title) formData.append('title', title);
 
-  const res = await fetch(url, {
+  const res = await fetchWithSession(url, {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${callerToken}`,
@@ -418,7 +421,7 @@ export async function searchKnowledge(
   callerToken: string = DEFAULT_CALLER_CONFIG.callerToken
 ): Promise<SearchKnowledgeResultItem[]> {
   const url = `${getBaseUrl()}/api/v1/knowledge/search`;
-  const res = await fetch(url, {
+  const res = await fetchWithSession(url, {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${callerToken}`,

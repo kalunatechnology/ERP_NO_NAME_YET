@@ -7,7 +7,7 @@
  */
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
 import {
   FolderKanban, CheckSquare, TrendingUp, DollarSign, AlertTriangle,
@@ -208,7 +208,22 @@ function LoadingDashboard() {
  * Integration/side effects: updates only the React/browser state and callbacks explicitly referenced below.
  */
 function PMDashboard({ projects, loading, userId }: { projects: Project[]; loading: boolean; userId?: string | number }) {
+  const [activeTab, setActiveTab] = useState<"overview" | "daily_tasks" | "weekly_targets">("overview");
   const today = localDateKey();
+
+  // Klasifikasi proyek khusus PM: hanya proyek di mana dia menjadi PM atau yang dibuat sendiri
+  const pmScopedProjects = useMemo(() => {
+    if (!userId) return projects;
+    const uid = String(userId);
+    return projects.filter((p) => {
+      const pmId = (p as any).project_manager_id ? String((p as any).project_manager_id) : "";
+      const creatorId = (p as any).created_by_id ? String((p as any).created_by_id) : "";
+      if (pmId || creatorId) {
+        return pmId === uid || creatorId === uid;
+      }
+      return true;
+    });
+  }, [projects, userId]);
 
   if (loading) return <LoadingDashboard />;
 
@@ -273,8 +288,68 @@ function PMDashboard({ projects, loading, userId }: { projects: Project[]; loadi
   const healthStatus = delayed === 0 ? "On Track" : "Caution";
   const onTrackCount = Math.max(0, active - delayed);
 
+  const pmTabs = (
+    <div className="inline-flex w-full items-center gap-1 rounded-[18px] border border-[#E2E8F0] bg-white p-1.5 shadow-xs">
+      <button
+        type="button"
+        onClick={() => setActiveTab("overview")}
+        className={cn(
+          "flex-1 sm:flex-none rounded-[14px] px-5 py-2.5 text-sm font-bold transition-colors",
+          activeTab === "overview"
+            ? "bg-[#0876CD] text-white shadow-sm"
+            : "text-[#64748B] hover:bg-[#F4F7FF] hover:text-[#0876CD]"
+        )}
+      >
+        Overview
+      </button>
+      <button
+        type="button"
+        onClick={() => setActiveTab("daily_tasks")}
+        className={cn(
+          "flex-1 sm:flex-none rounded-[14px] px-5 py-2.5 text-sm font-bold transition-colors",
+          activeTab === "daily_tasks"
+            ? "bg-[#0876CD] text-white shadow-sm"
+            : "text-[#64748B] hover:bg-[#F4F7FF] hover:text-[#0876CD]"
+        )}
+      >
+        Daily Task Staff
+      </button>
+      <button
+        type="button"
+        onClick={() => setActiveTab("weekly_targets")}
+        className={cn(
+          "flex-1 sm:flex-none rounded-[14px] px-5 py-2.5 text-sm font-bold transition-colors",
+          activeTab === "weekly_targets"
+            ? "bg-[#0876CD] text-white shadow-sm"
+            : "text-[#64748B] hover:bg-[#F4F7FF] hover:text-[#0876CD]"
+        )}
+      >
+        Weekly Target Staff
+      </button>
+    </div>
+  );
+
+  if (activeTab === "daily_tasks") {
+    return (
+      <div className="flex flex-col gap-5 pb-8">
+        {pmTabs}
+        <ExecutiveDailyTaskMonitor projects={pmScopedProjects} loading={loading} />
+      </div>
+    );
+  }
+
+  if (activeTab === "weekly_targets") {
+    return (
+      <div className="flex flex-col gap-5 pb-8">
+        {pmTabs}
+        <ExecutiveWeeklyTargetMonitor projects={pmScopedProjects} loading={loading} />
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-6 pb-8">
+      {pmTabs}
       <section aria-labelledby="pm-dashboard-summary" className="rounded-2xl border border-[#CBD5E1] bg-[#F4F8FD] p-4 sm:p-5 flex flex-col gap-4 shadow-xs">
         <div className="flex items-center justify-between gap-3 border-b border-[#D5DCE8] pb-3">
           <div>
@@ -1356,6 +1431,7 @@ export default function DashboardClient() {
         (allowedWidgets.length > 0 ? allowedWidgets : userProfileWidgets).map((w) => String(w).toUpperCase())
       );
       const hasExecHint = userRole === "executive" || widgetHintSet.has("DASH_EXECUTIVE");
+      const shouldLoadFullProjectWbs = hasExecHint || userRole === "pm" || widgetHintSet.has("DASH_PROJECTS");
       const hasFinanceHint = userRole === "finance" || hasExecHint || widgetHintSet.has("DASH_FINANCE");
       const hasCrmHint = (userRole === "crm" && canSectionCrm) || widgetHintSet.has("DASH_CRM");
       const mayReadProjectDashboard =
@@ -1366,9 +1442,9 @@ export default function DashboardClient() {
         canSectionProjects;
 
       const primarySections: Array<"projects" | "finance" | "crm"> = [];
-      // Executive Weekly Target must use the same paginated project loader as
+      // Executive & PM Weekly Target must use the same paginated project loader as
       // Staff Weekly; the dashboard bootstrap projection omits Weekly fields.
-      if (canSectionProjects && mayReadProjectDashboard && (userRole !== "crm" || !canSectionCrm) && !hasExecHint) {
+      if (canSectionProjects && mayReadProjectDashboard && (userRole !== "crm" || !canSectionCrm) && !shouldLoadFullProjectWbs) {
         primarySections.push("projects");
       }
       if (hasFinanceHint && canSectionFinance) primarySections.push("finance");
@@ -1388,7 +1464,7 @@ export default function DashboardClient() {
       setHrSummary(((primary as any).hr_summary as Record<string, any>) ?? null);
 
       const primaryTasks: Promise<void>[] = [];
-      if (hasExecHint && canUseProjects && mayReadProjectDashboard) {
+      if (shouldLoadFullProjectWbs && canUseProjects && mayReadProjectDashboard) {
         primaryTasks.push(loadAllProjects(user?.enabled_modules || [], undefined, apiAccessContext).then(setProjects));
       }
       if (primary.projects) {
@@ -1414,7 +1490,7 @@ export default function DashboardClient() {
       if ((effectiveWidgets.has("DASH_FINANCE") || effectiveWidgets.has("DASH_EXECUTIVE")) && canSectionFinance && !primarySections.includes("finance")) {
         deferredSections.push("finance");
       }
-      if ((userRole === "crm" || effectiveWidgets.has("DASH_PROJECTS") || effectiveWidgets.has("DASH_PERSONAL")) && canSectionProjects && !primarySections.includes("projects") && !hasExecHint) {
+      if ((userRole === "crm" || effectiveWidgets.has("DASH_PROJECTS") || effectiveWidgets.has("DASH_PERSONAL")) && canSectionProjects && !primarySections.includes("projects") && !shouldLoadFullProjectWbs) {
         deferredSections.push("projects");
       }
       if (deferredSections.length) {

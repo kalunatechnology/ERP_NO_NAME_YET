@@ -71,6 +71,26 @@ function normalizeLeadBucket(status: unknown): string {
   return "NEW";
 }
 
+function getLeadTimestamp(lead: any): number {
+  const raw = lead?.created_at;
+  if (!raw) return Number.MAX_SAFE_INTEGER;
+  const ts = new Date(raw).getTime();
+  return Number.isNaN(ts) ? Number.MAX_SAFE_INTEGER : ts;
+}
+
+function sortLeadsOldestFirst<T extends { id?: any; created_at?: any }>(items: T[]): T[] {
+  return [...items].sort((a, b) => {
+    const diff = getLeadTimestamp(a) - getLeadTimestamp(b);
+    if (diff !== 0) return diff;
+    const numA = Number(a.id);
+    const numB = Number(b.id);
+    if (!Number.isNaN(numA) && !Number.isNaN(numB) && numA !== numB) {
+      return numA - numB;
+    }
+    return String(a.id || "").localeCompare(String(b.id || ""));
+  });
+}
+
 export function CrmLeadsView({
   data,
   teamUsers,
@@ -259,7 +279,7 @@ export function CrmLeadsView({
 
   const kanbanColumns: CRMKanbanColumn<any>[] = useMemo(() => {
     return LEAD_COLUMNS.map((col) => {
-      const rawItems = filteredLeads.filter((l) => l._bucket === col.id);
+      const rawItems = sortLeadsOldestFirst(filteredLeads.filter((l) => l._bucket === col.id));
       const order = columnOrder[col.id];
       const items = order && order.length > 0
         ? [...rawItems].sort((a, b) => {
@@ -319,8 +339,13 @@ export function CrmLeadsView({
     const seq = (latestLeadSeqRef.current[idKey] || 0) + 1;
     latestLeadSeqRef.current[idKey] = seq;
 
-    // Immediate Optimistic UI update + exact drop position
-    applyLeadOrder(idKey, prevBucket, targetBucket, targetIndex);
+    // Immediate Optimistic UI update; auto-sort target column by date (oldest first)
+    setColumnOrder((prev) => {
+      const next = { ...prev };
+      delete next[prevBucket];
+      delete next[targetBucket];
+      return next;
+    });
     setOptimisticBuckets((prev) => ({ ...prev, [idKey]: targetBucket }));
     setPendingLeadIds((prev) => {
       const next = new Set(prev);
@@ -339,7 +364,6 @@ export function CrmLeadsView({
     } catch (err: any) {
       if (latestLeadSeqRef.current[idKey] === seq) {
         setOptimisticBuckets((prev) => ({ ...prev, [idKey]: prevBucket }));
-        applyLeadOrder(idKey, targetBucket, prevBucket);
         toast.error(err?.response?.data?.detail || err?.response?.data?.error?.message || "Gagal memperbarui status Lead. Posisi dikembalikan.");
       }
     } finally {

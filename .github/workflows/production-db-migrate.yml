@@ -20,18 +20,19 @@ jobs:
     runs-on: ubuntu-latest
     env:
       DEPLOYMENT_TARGET: hostinger
-      SUPABASE_DIRECT_URL: ${{ secrets.SUPABASE_DIRECT_URL }}
-      DATABASE_URL: ${{ secrets.SUPABASE_DIRECT_URL }}
-      DIRECT_URL: ${{ secrets.SUPABASE_DIRECT_URL }}
     steps:
       - name: Confirm explicit production migration
+        env:
+          INPUT_CONFIRM: ${{ inputs.confirm }}
         run: |
-          if [ "${{ inputs.confirm }}" != "MIGRATE" ]; then
+          if [ "$INPUT_CONFIRM" != "MIGRATE" ]; then
             echo "Refusing production DB mutation. Re-run and type MIGRATE exactly."
             exit 1
           fi
 
       - name: Verify migration credential is configured
+        env:
+          SUPABASE_DIRECT_URL: ${{ secrets.SUPABASE_DIRECT_URL }}
         run: |
           if [ -z "$SUPABASE_DIRECT_URL" ]; then
             echo "SUPABASE_DIRECT_URL GitHub Actions secret is not configured."
@@ -57,14 +58,24 @@ jobs:
 
       - name: Validate Prisma schema
         working-directory: backend-express
+        env:
+          SUPABASE_DIRECT_URL: ${{ secrets.SUPABASE_DIRECT_URL }}
+          DATABASE_URL: ${{ secrets.SUPABASE_DIRECT_URL }}
+          DIRECT_URL: ${{ secrets.SUPABASE_DIRECT_URL }}
         run: npx prisma validate
 
       - name: Deploy production migrations
         working-directory: backend-express
+        env:
+          SUPABASE_DIRECT_URL: ${{ secrets.SUPABASE_DIRECT_URL }}
+          DATABASE_URL: ${{ secrets.SUPABASE_DIRECT_URL }}
+          DIRECT_URL: ${{ secrets.SUPABASE_DIRECT_URL }}
         run: npm run deploy:hostinger:db
 
       - name: Verify Daily Task output contract
         working-directory: backend-express
+        env:
+          SUPABASE_DIRECT_URL: ${{ secrets.SUPABASE_DIRECT_URL }}
         run: |
           node <<'NODE'
           const { Client } = require('pg');
@@ -72,7 +83,7 @@ jobs:
           async function main() {
             const client = new Client({
               connectionString: process.env.SUPABASE_DIRECT_URL,
-              ssl: { rejectUnauthorized: false },
+              ssl: { rejectUnauthorized: true },
             });
             await client.connect();
             try {

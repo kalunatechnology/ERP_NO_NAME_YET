@@ -972,8 +972,15 @@ async function resolveProjectDepartment(
     };
   }
 
+  const company = await prisma.core_company.findUnique({
+    where: { id: companyId },
+    select: { tenant_id: true },
+  });
   const userWithDept = await prisma.iam_user.findFirst({
-    where: { id: idOrCode },
+    where: {
+      id: idOrCode,
+      ...(company?.tenant_id ? { tenant_id: company.tenant_id } : {}),
+    },
     select: {
       department_id: true,
       department: {
@@ -3335,6 +3342,11 @@ projectsRouter.use('/projects', createCrudRouter({
     }
 
     delete data.client_name;
+    delete data.status;
+    delete data.lifecycle_status;
+    delete data.verified_at;
+    delete data.started_at;
+    delete data.closed_at;
 
     if (data.department_id !== undefined || data.cost_center_id !== undefined) {
       const rawDeptId = data.department_id !== undefined ? data.department_id : data.cost_center_id;
@@ -3362,12 +3374,77 @@ projectsRouter.use('/projects', createCrudRouter({
     await ProjectsService.assertCanDelegateProjectAuthority(req.user, existing.id, activeCompanyId(req));
   },
 }));
+const scopedByAccessibleProjects = async (req: Request) => {
+  const projectWhere = await ProjectsService.projectAccessWhere(req.user, activeCompanyId(req));
+  const projects = await prisma.project_project.findMany({
+    where: { company_id: activeCompanyId(req), ...projectWhere },
+    select: { id: true },
+  });
+  return { project_id: { in: projects.map((project) => project.id) } };
+};
+
+const projectScopedCrudHooks = {
+  accessWhere: scopedByAccessibleProjects,
+  beforeCreate: async (req: Request, data: any) => {
+    if (data.project && !data.project_id) data.project_id = data.project;
+    if (data.project_id) {
+      await ProjectsService.assertCanManageProject(req.user, String(data.project_id), activeCompanyId(req));
+    }
+    delete data.project;
+    return data;
+  },
+  beforeUpdate: async (req: Request, data: any, existing: any) => {
+    if (existing?.project_id) {
+      await ProjectsService.assertCanManageProject(req.user, String(existing.project_id), activeCompanyId(req));
+    }
+    delete data.project;
+    delete data.project_id;
+    delete data.company_id;
+    delete data.tenant_id;
+    return data;
+  },
+  beforeDelete: async (req: Request, existing: any) => {
+    if (existing?.project_id) {
+      await ProjectsService.assertCanManageProject(req.user, String(existing.project_id), activeCompanyId(req));
+    }
+  },
+};
+
+const nonStaffProjectChildHooks = {
+  beforeCreate: async (req: Request, data: any) => {
+    if (isStaff(req)) throw new ForbiddenError('Staff tidak dapat mengubah konfigurasi atau komponen proyek.');
+    return data;
+  },
+  beforeUpdate: async (req: Request, data: any) => {
+    if (isStaff(req)) throw new ForbiddenError('Staff tidak dapat mengubah konfigurasi atau komponen proyek.');
+    return data;
+  },
+  beforeDelete: async (req: Request) => {
+    if (isStaff(req)) throw new ForbiddenError('Staff tidak dapat menghapus konfigurasi atau komponen proyek.');
+  },
+};
+
 projectsRouter.use('/control-items', createCrudRouter({
   modelName: 'project_control_item',
+  accessWhere: scopedByAccessibleProjects,
   beforeCreate: async (req, data) => {
     if (req.body.daily_task && !data.daily_task_id) data.daily_task_id = req.body.daily_task;
     if (data.daily_task_id && !data.item_type) data.item_type = 'TASK_CHECKLIST';
+    if (data.project_id) {
+      await ProjectsService.assertCanManageProject(req.user, String(data.project_id), activeCompanyId(req));
+    }
     return data;
+  },
+  beforeUpdate: async (req, data, existing) => {
+    if (existing?.project_id) {
+      await ProjectsService.assertCanManageProject(req.user, String(existing.project_id), activeCompanyId(req));
+    }
+    return data;
+  },
+  beforeDelete: async (req, existing) => {
+    if (existing?.project_id) {
+      await ProjectsService.assertCanManageProject(req.user, String(existing.project_id), activeCompanyId(req));
+    }
   },
   afterCreate: async (req, record) => {
     if (record.daily_task_id) await ProjectsService.recalculateTaskTree({ dailyTaskId: record.daily_task_id, companyId: activeCompanyId(req) });
@@ -3382,9 +3459,9 @@ projectsRouter.use('/control-items', createCrudRouter({
     if (record.daily_task_id) await ProjectsService.recalculateTaskTree({ dailyTaskId: record.daily_task_id, companyId: activeCompanyId(req) });
   },
 }));
-projectsRouter.use('/expenses', createCrudRouter({ modelName: 'project_expense', searchFields: ['description'] }));
-projectsRouter.use('/lifecycle-events', createCrudRouter({ modelName: 'project_lifecycle_event' }));
-projectsRouter.use('/readiness-checks', createCrudRouter({ modelName: 'project_readiness_check' }));
+projectsRouter.use('/expenses', createCrudRouter({ modelName: 'project_expense', searchFields: ['description'], ...projectScopedCrudHooks }));
+projectsRouter.use('/lifecycle-events', createCrudRouter({ modelName: 'project_lifecycle_event', readOnly: true, accessWhere: scopedByAccessibleProjects }));
+projectsRouter.use('/readiness-checks', createCrudRouter({ modelName: 'project_readiness_check', ...projectScopedCrudHooks }));
 projectsRouter.use('/members', createCrudRouter({
   modelName: 'project_member',
   readOnly: true,
@@ -3397,8 +3474,8 @@ projectsRouter.use('/members', createCrudRouter({
     return { project_id: { in: projects.map((project) => project.id) } };
   },
 }));
-projectsRouter.use('/tasks', createCrudRouter({ modelName: 'project_task', searchFields: ['task_name', 'task_code'] }));
-projectsRouter.use('/task-dependencies', createCrudRouter({ modelName: 'project_task_dependency' }));
+projectsRouter.use('/tasks', createCrudRouter({ modelName: 'project_task', searchFields: ['task_name', 'task_code'], ...projectScopedCrudHooks }));
+projectsRouter.use('/task-dependencies', createCrudRouter({ modelName: 'project_task_dependency', ...nonStaffProjectChildHooks }));
 projectsRouter.use('/milestones', createCrudRouter({
   modelName: 'project_milestone',
   searchFields: ['milestone_name'],
@@ -3428,8 +3505,8 @@ projectsRouter.use('/milestones', createCrudRouter({
     await ProjectsService.assertCanManageProject(req.user, existing.project_id, activeCompanyId(req));
   },
 }));
-projectsRouter.use('/material-requirements', createCrudRouter({ modelName: 'project_material_requirement' }));
-projectsRouter.use('/budget-lines', createCrudRouter({ modelName: 'project_budget_line' }));
+projectsRouter.use('/material-requirements', createCrudRouter({ modelName: 'project_material_requirement', ...projectScopedCrudHooks }));
+projectsRouter.use('/budget-lines', createCrudRouter({ modelName: 'project_budget_line', ...projectScopedCrudHooks }));
 // =============================================================================
 // PERSONAL OVERTIME SUMMARY
 // =============================================================================
@@ -3881,12 +3958,9 @@ projectsRouter.use(
           );
         }
 
-        if (
-          !data.approval_status
-        ) {
-          data.approval_status =
-            'PENDING';
-        }
+        delete data.hourly_rate;
+        delete data.amount;
+        data.approval_status = 'PENDING';
       }
 
       /**
@@ -4159,6 +4233,10 @@ projectsRouter.use(
 
         delete data.amount;
 
+        delete data.hours;
+
+        delete data.overtime_hours;
+
         delete data.work_started_at;
         delete data.work_ended_at;
         delete data.last_activity_at;
@@ -4310,27 +4388,27 @@ projectsRouter.use(
     },
   }),
 );
-projectsRouter.use('/change-requests', createCrudRouter({ modelName: 'project_change_request' }));
-projectsRouter.use('/change-request-materials', createCrudRouter({ modelName: 'project_change_request_material' }));
-projectsRouter.use('/boards', createCrudRouter({ modelName: 'project_board' }));
-projectsRouter.use('/board-columns', createCrudRouter({ modelName: 'project_board_column' }));
-projectsRouter.use('/task-board-positions', createCrudRouter({ modelName: 'project_task_board_position' }));
-projectsRouter.use('/health-rules', createCrudRouter({ modelName: 'project_health_rule' }));
-projectsRouter.use('/health-snapshots', createCrudRouter({ modelName: 'project_health_snapshot' }));
-projectsRouter.use('/risks', createCrudRouter({ modelName: 'project_risk', searchFields: ['risk_title'] }));
-projectsRouter.use('/issues', createCrudRouter({ modelName: 'project_issue', searchFields: ['issue_title'] }));
-projectsRouter.use('/issue-actions', createCrudRouter({ modelName: 'project_issue_action' }));
-projectsRouter.use('/dispatches', createCrudRouter({ modelName: 'project_dispatch' }));
-projectsRouter.use('/technical-briefs', createCrudRouter({ modelName: 'project_technical_brief', searchFields: ['title'] }));
-projectsRouter.use('/technical-brief-versions', createCrudRouter({ modelName: 'project_technical_brief_version' }));
-projectsRouter.use('/requirements', createCrudRouter({ modelName: 'project_requirement' }));
-projectsRouter.use('/acceptance-criterias', createCrudRouter({ modelName: 'project_acceptance_criteria' }));
-projectsRouter.use('/resource-requests', createCrudRouter({ modelName: 'project_resource_request' }));
-projectsRouter.use('/resource-request-lines', createCrudRouter({ modelName: 'project_resource_request_line' }));
-projectsRouter.use('/resource-allocations', createCrudRouter({ modelName: 'project_resource_allocation' }));
-projectsRouter.use('/progress-snapshots', createCrudRouter({ modelName: 'project_progress_snapshot' }));
-projectsRouter.use('/weekly-progress', createCrudRouter({ modelName: 'project_weekly_progress' }));
-projectsRouter.use('/equipment-usages', createCrudRouter({ modelName: 'project_equipment_usage' }));
-projectsRouter.use('/weight-indicators', createCrudRouter({ modelName: 'project_weight_indicator' }));
-projectsRouter.use('/weight-components', createCrudRouter({ modelName: 'project_weight_component' }));
-projectsRouter.use('/task-activity-logs', createCrudRouter({ modelName: 'project_task_activity_log' }));
+projectsRouter.use('/change-requests', createCrudRouter({ modelName: 'project_change_request', ...projectScopedCrudHooks }));
+projectsRouter.use('/change-request-materials', createCrudRouter({ modelName: 'project_change_request_material', ...nonStaffProjectChildHooks }));
+projectsRouter.use('/boards', createCrudRouter({ modelName: 'project_board', ...projectScopedCrudHooks }));
+projectsRouter.use('/board-columns', createCrudRouter({ modelName: 'project_board_column', ...nonStaffProjectChildHooks }));
+projectsRouter.use('/task-board-positions', createCrudRouter({ modelName: 'project_task_board_position', ...nonStaffProjectChildHooks }));
+projectsRouter.use('/health-rules', createCrudRouter({ modelName: 'project_health_rule', ...nonStaffProjectChildHooks }));
+projectsRouter.use('/health-snapshots', createCrudRouter({ modelName: 'project_health_snapshot', readOnly: true, accessWhere: scopedByAccessibleProjects }));
+projectsRouter.use('/risks', createCrudRouter({ modelName: 'project_risk', searchFields: ['risk_title'], ...projectScopedCrudHooks }));
+projectsRouter.use('/issues', createCrudRouter({ modelName: 'project_issue', searchFields: ['issue_title'], ...projectScopedCrudHooks }));
+projectsRouter.use('/issue-actions', createCrudRouter({ modelName: 'project_issue_action', ...nonStaffProjectChildHooks }));
+projectsRouter.use('/dispatches', createCrudRouter({ modelName: 'project_dispatch', ...projectScopedCrudHooks }));
+projectsRouter.use('/technical-briefs', createCrudRouter({ modelName: 'project_technical_brief', searchFields: ['title'], ...projectScopedCrudHooks }));
+projectsRouter.use('/technical-brief-versions', createCrudRouter({ modelName: 'project_technical_brief_version', ...nonStaffProjectChildHooks }));
+projectsRouter.use('/requirements', createCrudRouter({ modelName: 'project_requirement', ...nonStaffProjectChildHooks }));
+projectsRouter.use('/acceptance-criterias', createCrudRouter({ modelName: 'project_acceptance_criteria', ...nonStaffProjectChildHooks }));
+projectsRouter.use('/resource-requests', createCrudRouter({ modelName: 'project_resource_request', ...projectScopedCrudHooks }));
+projectsRouter.use('/resource-request-lines', createCrudRouter({ modelName: 'project_resource_request_line', ...nonStaffProjectChildHooks }));
+projectsRouter.use('/resource-allocations', createCrudRouter({ modelName: 'project_resource_allocation', ...nonStaffProjectChildHooks }));
+projectsRouter.use('/progress-snapshots', createCrudRouter({ modelName: 'project_progress_snapshot', readOnly: true, accessWhere: scopedByAccessibleProjects }));
+projectsRouter.use('/weekly-progress', createCrudRouter({ modelName: 'project_weekly_progress', ...projectScopedCrudHooks }));
+projectsRouter.use('/equipment-usages', createCrudRouter({ modelName: 'project_equipment_usage', ...projectScopedCrudHooks }));
+projectsRouter.use('/weight-indicators', createCrudRouter({ modelName: 'project_weight_indicator', ...projectScopedCrudHooks }));
+projectsRouter.use('/weight-components', createCrudRouter({ modelName: 'project_weight_component', ...nonStaffProjectChildHooks }));
+projectsRouter.use('/task-activity-logs', createCrudRouter({ modelName: 'project_task_activity_log', readOnly: true }));

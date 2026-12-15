@@ -427,6 +427,16 @@ export class HrService {
     if (!content.length || content.length > 4 * 1024 * 1024 || content.toString('base64') !== encoded) {
       throw new ValidationError('Isi gambar tidak valid atau ukurannya melebihi 4 MB.');
     }
+    const isJpeg = mimeType === 'image/jpeg' && content.length >= 3 && content[0] === 0xff && content[1] === 0xd8 && content[2] === 0xff;
+    const isPng = mimeType === 'image/png' && content.length >= 8
+      && content[0] === 0x89 && content[1] === 0x50 && content[2] === 0x4e && content[3] === 0x47
+      && content[4] === 0x0d && content[5] === 0x0a && content[6] === 0x1a && content[7] === 0x0a;
+    const isWebp = mimeType === 'image/webp' && content.length >= 12
+      && content.subarray(0, 4).toString('ascii') === 'RIFF'
+      && content.subarray(8, 12).toString('ascii') === 'WEBP';
+    if (!isJpeg && !isPng && !isWebp) {
+      throw new ValidationError('Magic bytes file tidak sesuai dengan tipe gambar (JPG/PNG/WebP).');
+    }
     const id = crypto.randomUUID();
     await prisma.$executeRawUnsafe(
       `INSERT INTO "hr_evidence_attachment" ("id", "company_id", "uploaded_by_id", "file_name", "mime_type", "file_size", "content") VALUES ($1,$2,$3,$4,$5,$6,$7)`,

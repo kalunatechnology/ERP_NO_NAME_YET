@@ -13,6 +13,7 @@ import { createCrudRouter } from '../../utils/crud-factory';
 import { ForbiddenError, NotFoundError, ValidationError } from '../../utils/errors';
 import { queueWebhookEvent } from '../crm/crm-outbound-webhook.service';
 import { normalizeServiceCasePriority } from './service.constants';
+import { requireModulePermission, requireModuleTier } from '../../middlewares/rbac.middleware';
 
 export const serviceRouter = Router();
 
@@ -136,9 +137,19 @@ serviceRouter.post('/cases', async (req: Request, res: Response, next: NextFunct
       serial = await prisma.inv_serial_number.findFirst({ where: { serial_number: serialValue, company_id: req.companyId }, select: { id: true, product_id: true } });
       if (!serial) throw new ValidationError('Nomor seri tidak ditemukan pada company aktif.');
     }
+    const customerPartyId = req.body.customer_party || req.body.customer_party_id
+      ? String(req.body.customer_party || req.body.customer_party_id).trim()
+      : null;
+    if (customerPartyId) {
+      const party = await prisma.master_party.findFirst({
+        where: { id: customerPartyId, company_id: req.companyId },
+        select: { id: true },
+      });
+      if (!party) throw new ValidationError('Customer tidak ditemukan pada company aktif.');
+    }
     const caseRow = await prisma.service_case.create({ data: {
       id: crypto.randomUUID(), tenant_id: req.tenantId, company_id: req.companyId,
-      created_by_id: req.user?.id, customer_party_id: req.body.customer_party ? String(req.body.customer_party) : null,
+      created_by_id: req.user?.id, customer_party_id: customerPartyId,
       product_id: serial?.product_id ?? null, serial_number_id: serial?.id ?? null,
       priority, subject,
       description: String(req.body.description ?? ''), status: 'OPEN',
@@ -188,7 +199,33 @@ serviceRouter.post('/cases/:id/resolve', async (req: Request, res: Response, nex
 });
 
 // REST ViewSets
-serviceRouter.use('/cases', createCrudRouter({ modelName: 'service_case', searchFields: ['case_number', 'subject', 'status'] }));
+const requireServiceApprovalWrite = (req: Request, res: Response, next: NextFunction) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase())) return next();
+  return requireModulePermission('SERVICE', 'approve')(req, res, () => requireModuleTier('SERVICE', 2)(req, res, next));
+};
+
+serviceRouter.use('/cases', createCrudRouter({
+  modelName: 'service_case',
+  searchFields: ['case_number', 'subject', 'status'],
+  beforeCreate: (_req, data) => {
+    const { status: _s, warranty_status: _ws, warranty_checked_at: _wc, warranty_expires_at: _we, ...rest } = data;
+    return { ...rest, status: 'OPEN' };
+  },
+  beforeUpdate: (_req, data, existing) => {
+    const currentStatus = String(existing?.status || '').toUpperCase();
+    if (['RESOLVED', 'CLOSED'].includes(currentStatus)) {
+      throw new ValidationError(`Service case berstatus ${currentStatus} tidak dapat diubah melalui CRUD generik.`);
+    }
+    const { status: _s, warranty_status: _ws, warranty_checked_at: _wc, warranty_expires_at: _we, ...rest } = data;
+    return rest;
+  },
+  beforeDelete: (_req, existing) => {
+    const currentStatus = String(existing?.status || '').toUpperCase();
+    if (['RESOLVED', 'CLOSED'].includes(currentStatus)) {
+      throw new ValidationError(`Service case berstatus ${currentStatus} tidak dapat dihapus.`);
+    }
+  },
+}));
 serviceRouter.use('/case-messages', createCrudRouter({ modelName: 'service_case_message', searchFields: ['message_text'] }));
-serviceRouter.use('/case-approvals', createCrudRouter({ modelName: 'service_case_approval' }));
+serviceRouter.use('/case-approvals', requireServiceApprovalWrite, createCrudRouter({ modelName: 'service_case_approval' }));
 serviceRouter.use('/resolutions', createCrudRouter({ modelName: 'service_resolution', searchFields: ['resolution_summary'] }));

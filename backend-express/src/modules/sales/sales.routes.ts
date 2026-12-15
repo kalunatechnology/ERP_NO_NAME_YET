@@ -14,6 +14,8 @@ import { queueWebhookEvent } from '../crm/crm-outbound-webhook.service';
 import { moveOpportunityStage } from '../crm/crm-pipeline.service';
 import { isCompanyAdmin, isSuperAdmin, RoleCode } from '../../types/roles';
 import { isUsableModuleAssignment } from '../../utils/module-assignments';
+import { requireModulePermission, requireModuleTier } from '../../middlewares/rbac.middleware';
+import { enforceSoD } from '../../middleware/sod.middleware';
 
 export const salesRouter = Router();
 
@@ -122,7 +124,8 @@ salesRouter.post('/quotations/:id/submit-approval', async (req: Request, res: Re
         where: { quotation_id: quotation.id, company_id: companyId, decision: 'PENDING' },
       });
 
-      if (bypassDirectorApproval) {
+      const isSelfCreated = Boolean(quotation.created_by_id && req.user?.id && quotation.created_by_id === req.user.id);
+      if (bypassDirectorApproval && !isSelfCreated) {
         const approvalRemarks = activeSalesRole(req) === RoleCode.DIRECTOR
           ? 'Disetujui langsung oleh Direktur'
           : 'Disetujui langsung oleh CRM Lead (Tier 1)';
@@ -317,7 +320,21 @@ salesRouter.post('/quotations/:id/customer-decision', async (req: Request, res: 
  * Data/side effects: Uses Prisma model(s) `sales_order` in the handler path.
  * Errors: Expected failures are forwarded to the global error middleware through `next` or the route's explicit error response.
  */
-salesRouter.post('/orders/:id/confirm', async (req: Request, res: Response, next: NextFunction) => {
+salesRouter.post(
+  '/orders/:id/confirm',
+  requireModulePermission('SALES', 'approve'),
+  requireModuleTier('SALES', 2),
+  enforceSoD({
+    getCreatorId: async (req) => {
+      const order = await prisma.sales_order.findFirst({
+        where: { id: req.params.id, company_id: activeCompanyId(req) },
+        select: { created_by_id: true },
+      });
+      return order?.created_by_id ?? null;
+    },
+    action: 'confirm_order',
+  }),
+  async (req: Request, res: Response, next: NextFunction) => {
   try {
     await assertSalesOwnsModelRecord(req, 'sales_order', String(req.params.id));
     const order = await prisma.sales_order.findFirst({ where: { id: req.params.id, company_id: activeCompanyId(req) }, select: { id: true } });
@@ -539,7 +556,34 @@ salesRouter.use('/quotations', createSalesCrudRouter({
     }
   },
 }));
-salesRouter.use('/quotation-lines', createSalesCrudRouter({ modelName: 'sales_quotation_line', searchFields: ['description'] }));
+const assertDraftSalesQuotation = async (req: Request, quotationId: unknown) => {
+  const id = String(quotationId || '').trim();
+  if (!id) return;
+  const quotation = await prisma.sales_quotation.findFirst({
+    where: { id, company_id: activeCompanyId(req) },
+    select: { status: true },
+  });
+  if (!quotation) throw new NotFoundError('Quotation');
+  if (String(quotation.status || '').toUpperCase() !== 'DRAFT') {
+    throw new ValidationError('Baris Quotation tidak dapat diubah karena status bukan DRAFT.');
+  }
+};
+
+salesRouter.use('/quotation-lines', createSalesCrudRouter({
+  modelName: 'sales_quotation_line',
+  searchFields: ['description'],
+  beforeCreate: async (req, data) => {
+    await assertDraftSalesQuotation(req, data?.quotation_id);
+    return data;
+  },
+  beforeUpdate: async (req, data, existing) => {
+    await assertDraftSalesQuotation(req, existing?.quotation_id);
+    return data;
+  },
+  beforeDelete: async (req, existing) => {
+    await assertDraftSalesQuotation(req, existing?.quotation_id);
+  },
+}));
 salesRouter.use('/quotation-costs', createSalesCrudRouter({ modelName: 'sales_quotation_cost', searchFields: ['cost_element'] }));
 const validateContractPayload = async (req: Request, data: Record<string, any>, existing?: Record<string, any>) => {
   const companyId = activeCompanyId(req);
@@ -612,9 +656,40 @@ salesRouter.use('/contracts', createSalesCrudRouter({
   beforeUpdate: async (req, data, existing) => validateContractPayload(req, data, existing),
 }));
 salesRouter.use('/contract-lines', createSalesCrudRouter({ modelName: 'sales_contract_line', searchFields: ['description'] }));
+const assertDraftSalesOrder = async (req: Request, orderId: unknown) => {
+  const id = String(orderId || '').trim();
+  if (!id) return;
+  const order = await prisma.sales_order.findFirst({
+    where: { id, company_id: activeCompanyId(req) },
+    select: { status: true },
+  });
+  if (!order) throw new NotFoundError('Order');
+  if (String(order.status || '').toUpperCase() !== 'DRAFT') {
+    throw new ValidationError('Baris Sales Order tidak dapat diubah karena status bukan DRAFT.');
+  }
+};
+
 salesRouter.use('/orders', createSalesCrudRouter({
   modelName: 'sales_order',
   searchFields: ['status'],
+  beforeCreate: (_req, data) => {
+    const { status: _s, ...rest } = data;
+    return { ...rest, status: 'DRAFT' };
+  },
+  beforeUpdate: (_req, data, existing) => {
+    const currentStatus = String(existing?.status || '').toUpperCase();
+    if (currentStatus !== 'DRAFT') {
+      throw new ValidationError(`Sales Order berstatus ${currentStatus} tidak dapat diubah melalui CRUD generik.`);
+    }
+    const { status: _s, total_amount: _ta, subtotal: _st, ...rest } = data;
+    return rest;
+  },
+  beforeDelete: (_req, existing) => {
+    const currentStatus = String(existing?.status || '').toUpperCase();
+    if (currentStatus !== 'DRAFT') {
+      throw new ValidationError(`Sales Order berstatus ${currentStatus} tidak dapat dihapus.`);
+    }
+  },
   afterUpdate: async (_req, order) => {
     if (order.total_amount === undefined) return;
     await prisma.project_project.updateMany({
@@ -630,7 +705,21 @@ salesRouter.use('/orders', createSalesCrudRouter({
     });
   },
 }));
-salesRouter.use('/order-lines', createSalesCrudRouter({ modelName: 'sales_order_line', searchFields: ['description'] }));
+salesRouter.use('/order-lines', createSalesCrudRouter({
+  modelName: 'sales_order_line',
+  searchFields: ['description'],
+  beforeCreate: async (req, data) => {
+    await assertDraftSalesOrder(req, data?.order_id);
+    return data;
+  },
+  beforeUpdate: async (req, data, existing) => {
+    await assertDraftSalesOrder(req, existing?.order_id);
+    return data;
+  },
+  beforeDelete: async (req, existing) => {
+    await assertDraftSalesOrder(req, existing?.order_id);
+  },
+}));
 salesRouter.use('/deliveries', createSalesCrudRouter({ modelName: 'sales_delivery', searchFields: ['delivery_status'] }));
 salesRouter.use('/delivery-lines', createSalesCrudRouter({ modelName: 'sales_delivery_line', searchFields: ['description'] }));
 salesRouter.use('/demand-supply-links', createSalesCrudRouter({ modelName: 'sales_demand_supply_link' }));

@@ -391,14 +391,28 @@ financeRouter.put('/recurring-expenses/rules/:id', requireFinanceRole([RoleCode.
  * Data/side effects: Delegates to the referenced service or performs the operation shown in the handler.
  * Errors: Expected failures are forwarded to the global error middleware through `next` or the route's explicit error response.
  */
-financeRouter.post('/journal-entries/:id/post', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const result = await FinanceService.postJournalEntry(req.params.id, activeCompanyId(req));
-    sendSuccess(res, result);
-  } catch (err) {
-    next(err);
-  }
-});
+financeRouter.post(
+  '/journal-entries/:id/post',
+  requireFinanceRole([RoleCode.FINANCE, RoleCode.DIRECTOR]),
+  enforceSoD({
+    getCreatorId: async (req) => {
+      const entry = await prisma.fin_journal_entry.findFirst({
+        where: { id: req.params.id, company_id: req.companyId },
+        select: { created_by_id: true },
+      });
+      return entry?.created_by_id ?? null;
+    },
+    action: 'post',
+  }),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const result = await FinanceService.postJournalEntry(req.params.id, activeCompanyId(req));
+      sendSuccess(res, result);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 // REVERSAL / STORNO — membutuhkan SoD: penyetuju ≠ pembuat
 /**
@@ -647,21 +661,35 @@ financeRouter.get('/tax-summary', async (req: Request, res: Response, next: Next
  * Data/side effects: Delegates to the referenced service or performs the operation shown in the handler.
  * Errors: Expected failures are forwarded to the global error middleware through `next` or the route's explicit error response.
  */
-financeRouter.post('/project-fundings/:id/decide', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const decision = req.body.decision ?? (req.body.action === 'approve' ? 'APPROVED' : 'REJECTED');
-    const result = await FinanceService.decideFunding(
-      req.params.id,
-      decision,
-      req.body.remarks ?? '',
-      req.user?.id,
-      activeCompanyId(req),
-    );
-    sendSuccess(res, result);
-  } catch (err) {
-    next(err);
-  }
-});
+financeRouter.post(
+  '/project-fundings/:id/decide',
+  requireFinanceRole([RoleCode.FINANCE, RoleCode.DIRECTOR]),
+  enforceSoD({
+    getCreatorId: async (req) => {
+      const funding = await prisma.fin_project_funding.findFirst({
+        where: { id: req.params.id, company_id: req.companyId },
+        select: { created_by_id: true, requested_by_id: true },
+      });
+      return (funding as any)?.created_by_id ?? (funding as any)?.requested_by_id ?? null;
+    },
+    action: 'decide',
+  }),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const decision = req.body.decision ?? (req.body.action === 'approve' ? 'APPROVED' : 'REJECTED');
+      const result = await FinanceService.decideFunding(
+        req.params.id,
+        decision,
+        req.body.remarks ?? '',
+        req.user?.id,
+        activeCompanyId(req),
+      );
+      sendSuccess(res, result);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 /**
  * POST route handler: `/project-fundings/:id/draw`.
@@ -671,7 +699,20 @@ financeRouter.post('/project-fundings/:id/decide', async (req: Request, res: Res
  * Data/side effects: Uses Prisma model(s) `fin_project_funding` in the handler path.
  * Errors: Expected failures are forwarded to the global error middleware through `next` or the route's explicit error response.
  */
-financeRouter.post('/project-fundings/:id/draw', async (req: Request, res: Response, next: NextFunction) => {
+financeRouter.post(
+  '/project-fundings/:id/draw',
+  requireFinanceRole([RoleCode.FINANCE, RoleCode.DIRECTOR]),
+  enforceSoD({
+    getCreatorId: async (req) => {
+      const funding = await prisma.fin_project_funding.findFirst({
+        where: { id: req.params.id, company_id: req.companyId },
+        select: { created_by_id: true, requested_by_id: true },
+      });
+      return (funding as any)?.created_by_id ?? (funding as any)?.requested_by_id ?? null;
+    },
+    action: 'draw',
+  }),
+  async (req: Request, res: Response, next: NextFunction) => {
   try {
     const companyId = activeCompanyId(req);
     await ensureScopedRecord(prisma.fin_project_funding, req.params.id, companyId, 'ProjectFunding');

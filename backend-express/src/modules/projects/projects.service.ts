@@ -149,6 +149,12 @@ export class ProjectsService {
     return user?.roles?.includes(RoleCode.SUPER_ADMIN) || this.activeRole(user) === RoleCode.COMPANY_ADMIN;
   }
 
+  private static isProjectsTier1(user: any): boolean {
+    const projectsAssignment = this.getActiveProjectsAssignment(user);
+    if (!projectsAssignment) return false;
+    return Number(projectsAssignment.tier_level) === 1;
+  }
+
   private static hasPortfolioRead(user: any): boolean {
     if (this.hasPlatformAdmin(user)) return true;
     return (user?.module_assignments ?? []).some((assignment: any) =>
@@ -156,6 +162,7 @@ export class ProjectsService {
       && String(assignment.status || '').toUpperCase() === 'ACTIVE'
       && Boolean(assignment.allow_read)
       && String(assignment.data_scope || '').toUpperCase() === 'ALL'
+      && Number(assignment.tier_level) !== 1
       && (!assignment.profile_id || Boolean(assignment.profile_active)),
     );
   }
@@ -434,7 +441,7 @@ export class ProjectsService {
 
   static async projectAccessWhere(user: any, companyId: string, db: any = prisma): Promise<Record<string, unknown>> {
     if (this.hasPortfolioRead(user) || this.activeRole(user) === RoleCode.FINANCE) return {};
-    if (this.activeRole(user) === RoleCode.PROJECT_MANAGER) {
+    if (this.activeRole(user) === RoleCode.PROJECT_MANAGER || this.isProjectsTier1(user)) {
       const memberships = await db.project_member.findMany({
         where: { company_id: companyId, ...(user.tenant_id ? { tenant_id: user.tenant_id } : {}),
           user_id: user.id, status: 'ACTIVE', project_role: 'PROJECT_MANAGER' },

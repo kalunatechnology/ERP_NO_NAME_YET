@@ -12,6 +12,7 @@ import prisma from '../../config/database';
 import { createCrudRouter } from '../../utils/crud-factory';
 import { ForbiddenError, NotFoundError, ValidationError } from '../../utils/errors';
 import { requireModulePermission, requireModuleTier } from '../../middlewares/rbac.middleware';
+import { enforceSoD } from '../../middleware/sod.middleware';
 import { postStockMove, reverseStockMove } from './stock-posting.service';
 import { getInventoryOverviewAndBalances } from './stock-query.service';
 import { verifyInventoryReconciliation } from './inventory-reconciliation.service';
@@ -56,10 +57,15 @@ inventoryRouter.use((req, res, next) => {
 });
 
 function requireCompany(req: Request): string {
-  const cid = req.companyId || String(req.header('X-Company-ID') || '').trim();
+  const cid = req.companyId;
   if (!cid) throw new ForbiddenError('Pilih company sebelum mengakses inventory.');
   return cid;
 }
+
+const requireInventoryAdminWrite = (req: Request, res: Response, next: NextFunction) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase())) return next();
+  return requireModuleTier('INVENTORY', 1)(req, res, next);
+};
 
 // =============================================================================
 // UNIVERSAL INVENTORY V2 OVERVIEW & CANONICAL BALANCES
@@ -414,11 +420,11 @@ inventoryRouter.post('/locations/ensure-virtual', requireModulePermission('INVEN
 // PHASE 2: CONFIGURABLE WORKFLOW RULES, WAREHOUSE ABAC SCOPES & INTERCOMPANY STO
 // =============================================================================
 
-inventoryRouter.use('/workflow-rules', createCrudRouter({
+inventoryRouter.use('/workflow-rules', requireInventoryAdminWrite, createCrudRouter({
   modelName: 'inv_workflow_rule',
   searchFields: ['document_type', 'from_status', 'to_status', 'action_name'],
 }));
-inventoryRouter.use('/warehouse-scopes', createCrudRouter({
+inventoryRouter.use('/warehouse-scopes', requireInventoryAdminWrite, createCrudRouter({
   modelName: 'inv_warehouse_user_scope',
 }));
 
@@ -444,7 +450,7 @@ inventoryRouter.post('/intercompany-stos', requireModulePermission('INVENTORY', 
     const result = await createIntercompanySto({
       tenantId: req.user?.tenant_id,
       userId: req.user!.id,
-      requestingCompanyId: String(req.body?.requesting_company_id || companyId),
+      requestingCompanyId: companyId,
       requestingLocationId: String(req.body?.requesting_location_id || ''),
       supplyingCompanyId: String(req.body?.supplying_company_id || ''),
       supplyingLocationId: String(req.body?.supplying_location_id || ''),
@@ -651,7 +657,7 @@ inventoryRouter.put('/ddmrp/buffers/:productId', requireModulePermission('INVENT
   }
 });
 
-inventoryRouter.use('/webhooks', createCrudRouter({
+inventoryRouter.use('/webhooks', requireInventoryAdminWrite, createCrudRouter({
   modelName: 'inv_webhook_subscription',
   searchFields: ['name', 'target_url', 'event_types'],
 }));
@@ -851,29 +857,86 @@ async function assertDraftMove(req: Request, id: string) {
  * Data/side effects: Uses Prisma model(s) `inv_stock_move` in the handler path.
  * Errors: Expected failures are forwarded to the global error middleware through `next` or the route's explicit error response.
  */
-inventoryRouter.post('/stock-moves/:id/complete', requireModulePermission('INVENTORY', 'write'), async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    if (!req.companyId) throw new ForbiddenError('Pilih company sebelum mengakses inventory.');
-    const updated = await postStockMove(req.params.id, req.companyId, req.user!.id);
-    res.json(updated);
-  } catch (err) {
-    next(err);
-  }
-});
+inventoryRouter.post(
+  '/stock-moves/:id/complete',
+  requireModulePermission('INVENTORY', 'approve'),
+  requireModuleTier('INVENTORY', 2),
+  enforceSoD({
+    getCreatorId: async (req) => {
+      const move = await prisma.inv_stock_move.findFirst({
+        where: { id: req.params.id, company_id: req.companyId },
+        select: { created_by_id: true },
+      });
+      return move?.created_by_id ?? null;
+    },
+    action: 'complete_stock_move',
+  }),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      if (!req.companyId) throw new ForbiddenError('Pilih company sebelum mengakses inventory.');
+      const updated = await postStockMove(req.params.id, req.companyId, req.user!.id);
+      res.json(updated);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 // REST ViewSets
+const stockMoveStatusGuard = {
+  beforeCreate: (_req: Request, data: any) => {
+    const { status: _s, ...rest } = data;
+    return { ...rest, status: 'DRAFT' };
+  },
+  beforeUpdate: (_req: Request, data: any, existing: any) => {
+    const currentStatus = String(existing?.status || '').toUpperCase();
+    if (['COMPLETED', 'POSTED', 'REVERSED', 'CANCELLED'].includes(currentStatus)) {
+      throw new ValidationError(`Stock move berstatus ${currentStatus} tidak dapat diubah.`);
+    }
+    const { status: _s, ...rest } = data;
+    return rest;
+  },
+  beforeDelete: (_req: Request, existing: any) => {
+    const currentStatus = String(existing?.status || '').toUpperCase();
+    if (['COMPLETED', 'POSTED', 'REVERSED'].includes(currentStatus)) {
+      throw new ValidationError(`Stock move berstatus ${currentStatus} tidak dapat dihapus.`);
+    }
+  },
+};
+
 inventoryRouter.use('/stock-move-lines', createCrudRouter({ modelName: 'inv_stock_move_line',
   beforeCreate: async (req, data) => { await assertDraftMove(req, data.stock_move_id); return data; },
   beforeUpdate: async (req, data, existing) => { await assertDraftMove(req, existing.stock_move_id); if (data.stock_move_id) await assertDraftMove(req, data.stock_move_id); return data; },
   beforeDelete: async (req, existing) => { await assertDraftMove(req, existing.stock_move_id); },
 }));
-inventoryRouter.use('/stock-moves', createCrudRouter({ modelName: 'inv_stock_move', searchFields: ['movement_number', 'movement_type'] }));
-inventoryRouter.use('/stock-movements', createCrudRouter({ modelName: 'inv_stock_move', searchFields: ['movement_number', 'movement_type'] }));
+inventoryRouter.use('/stock-moves', createCrudRouter({ modelName: 'inv_stock_move', searchFields: ['movement_number', 'movement_type'], ...stockMoveStatusGuard }));
+inventoryRouter.use('/stock-movements', createCrudRouter({ modelName: 'inv_stock_move', searchFields: ['movement_number', 'movement_type'], ...stockMoveStatusGuard }));
 inventoryRouter.use('/stock-reservations', createCrudRouter({ modelName: 'inv_stock_reservation' }));
 inventoryRouter.use('/reservations', createCrudRouter({ modelName: 'inv_stock_reservation' }));
 inventoryRouter.use('/stock-ledgers', createCrudRouter({ modelName: 'inv_stock_ledger_entry', readOnly: true }));
 inventoryRouter.use('/stock-balances', createCrudRouter({ modelName: 'inv_stock_balance', readOnly: true }));
-inventoryRouter.use('/stock-counts', createCrudRouter({ modelName: 'inv_stock_count', searchFields: ['count_number'] }));
+inventoryRouter.use('/stock-counts', createCrudRouter({
+  modelName: 'inv_stock_count',
+  searchFields: ['count_number'],
+  beforeCreate: (_req, data) => {
+    const { status: _s, ...rest } = data;
+    return { ...rest, status: 'DRAFT' };
+  },
+  beforeUpdate: (_req, data, existing) => {
+    const currentStatus = String(existing?.status || '').toUpperCase();
+    if (['APPROVED', 'COMPLETED', 'POSTED'].includes(currentStatus)) {
+      throw new ValidationError(`Stock count berstatus ${currentStatus} tidak dapat diubah.`);
+    }
+    const { status: _s, ...rest } = data;
+    return rest;
+  },
+  beforeDelete: (_req, existing) => {
+    const currentStatus = String(existing?.status || '').toUpperCase();
+    if (['APPROVED', 'COMPLETED', 'POSTED'].includes(currentStatus)) {
+      throw new ValidationError(`Stock count berstatus ${currentStatus} tidak dapat dihapus.`);
+    }
+  },
+}));
 inventoryRouter.use('/stock-count-lines', createCrudRouter({ modelName: 'inv_stock_count_line' }));
 inventoryRouter.use('/valuation-layers', createCrudRouter({ modelName: 'inv_valuation_layer', readOnly: true }));
 inventoryRouter.use('/lots', createCrudRouter({ modelName: 'inv_lot', searchFields: ['lot_number'] }));

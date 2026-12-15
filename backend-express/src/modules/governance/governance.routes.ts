@@ -4,6 +4,8 @@ import prisma from '../../config/database';
 import { requireCompanyAdmin, requireSuperAdminForWrite } from '../../middlewares/rbac.middleware';
 import { ForbiddenError, NotFoundError, ValidationError } from '../../utils/errors';
 
+import { sensitiveAuthRateLimiter } from '../../middlewares/auth-rate-limit.middleware';
+
 export const publicGovernanceRouter = Router();
 export const governanceRouter = Router();
 
@@ -443,17 +445,20 @@ publicGovernanceRouter.get('/public/status', async (_req: Request, res: Response
   }
 });
 
-publicGovernanceRouter.post('/public/consent', async (req: Request, res: Response, next: NextFunction) => {
+publicGovernanceRouter.post('/public/consent', sensitiveAuthRateLimiter, async (req: Request, res: Response, next: NextFunction) => {
   try {
     await ensureGovernanceTables();
     const email = String(req.body.email || '').trim().toLowerCase();
-    const consents = Array.isArray(req.body.consents) ? req.body.consents : [];
-    if (!email || !consents.length) {
-      throw new ValidationError('Email dan daftar persetujuan wajib diisi.');
+    const consents = Array.isArray(req.body.consents) ? req.body.consents.slice(0, 20) : [];
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !consents.length) {
+      throw new ValidationError('Email yang valid dan daftar persetujuan wajib diisi.');
     }
     const ip = String(req.ip || req.socket?.remoteAddress || '').slice(0, 128);
     const ua = String(req.headers['user-agent'] || '').slice(0, 255);
     const validItems = consents.filter((item: any) => String(item?.consent_type || '').trim());
+    if (!validItems.length) {
+      throw new ValidationError('Minimal satu jenis persetujuan wajib diisi.');
+    }
     const recorded: string[] = [];
     await Promise.all(
       validItems.map((item: any) => {
@@ -463,11 +468,11 @@ publicGovernanceRouter.post('/public/consent', async (req: Request, res: Respons
           `INSERT INTO "gov_consent_ledger" ("id", "user_id", "email", "consent_type", "document_version", "document_hash", "granted", "ip_address", "user_agent")
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
           id,
-          item?.user_id ? String(item.user_id) : null,
-          email,
-          String(item.consent_type).trim().toUpperCase(),
-          String(item?.document_version || '1.0').trim(),
-          String(item?.document_hash || ''),
+          null,
+          email.slice(0, 255),
+          String(item.consent_type).trim().toUpperCase().slice(0, 64),
+          String(item?.document_version || '1.0').trim().slice(0, 32),
+          String(item?.document_hash || '').slice(0, 128),
           Boolean(item?.granted),
           ip,
           ua,
@@ -480,14 +485,14 @@ publicGovernanceRouter.post('/public/consent', async (req: Request, res: Respons
   }
 });
 
-publicGovernanceRouter.post('/public/dsr', async (req: Request, res: Response, next: NextFunction) => {
+publicGovernanceRouter.post('/public/dsr', sensitiveAuthRateLimiter, async (req: Request, res: Response, next: NextFunction) => {
   try {
     await ensureGovernanceTables();
     const requesterEmail = String(req.body.requester_email || '').trim().toLowerCase();
     const requestType = String(req.body.request_type || '').trim().toUpperCase();
     const description = String(req.body.description || '').trim();
-    if (!requesterEmail || !requestType) {
-      throw new ValidationError('Email pemohon dan jenis permintaan hak subjek data wajib diisi.');
+    if (!requesterEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(requesterEmail) || !requestType) {
+      throw new ValidationError('Email pemohon yang valid dan jenis permintaan hak subjek data wajib diisi.');
     }
     const id = crypto.randomUUID();
     const ticketNumber = `DSR-${Date.now().toString().slice(-6)}`;
@@ -497,9 +502,9 @@ publicGovernanceRouter.post('/public/dsr', async (req: Request, res: Response, n
        VALUES ($1, $2, $3, $4, $5, 'OPEN', $6)`,
       id,
       ticketNumber,
-      requesterEmail,
-      requestType,
-      description,
+      requesterEmail.slice(0, 255),
+      requestType.slice(0, 64),
+      description.slice(0, 2000),
       dueAt,
     );
     res.status(201).json({

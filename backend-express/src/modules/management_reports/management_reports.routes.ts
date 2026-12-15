@@ -1,5 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { requireActiveRole } from '../../middlewares/rbac.middleware';
+import { enforceSoD } from '../../middleware/sod.middleware';
 import { RoleCode } from '../../types/roles';
 import { ForbiddenError, ValidationError } from '../../utils/errors';
 import { ManagementReportsService } from './management_reports.service';
@@ -14,7 +15,7 @@ function activeCompanyId(req: Request): string {
 }
 
 // List management reports
-managementReportsRouter.get('/', async (req: Request, res: Response, next: NextFunction) => {
+managementReportsRouter.get('/', requireActiveRole(RoleCode.OPERATIONAL_MANAGER, RoleCode.DIRECTOR, RoleCode.COMPANY_ADMIN), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const companyId = activeCompanyId(req);
     const status = req.query.status ? String(req.query.status) : undefined;
@@ -26,7 +27,7 @@ managementReportsRouter.get('/', async (req: Request, res: Response, next: NextF
 });
 
 // Get management report detail
-managementReportsRouter.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
+managementReportsRouter.get('/:id', requireActiveRole(RoleCode.OPERATIONAL_MANAGER, RoleCode.DIRECTOR, RoleCode.COMPANY_ADMIN), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const companyId = activeCompanyId(req);
     const report = await ManagementReportsService.getReport(companyId, req.params.id);
@@ -135,8 +136,16 @@ managementReportsRouter.post('/:id/submit', requireActiveRole(RoleCode.OPERATION
   }
 });
 
+const enforceManagementReportSoD = enforceSoD({
+  getCreatorId: async (req) => {
+    const report = await ManagementReportsService.getReport(activeCompanyId(req), req.params.id);
+    return (report as any)?.created_by_id ?? null;
+  },
+  action: 'review_management_report',
+});
+
 // Request revision (Director only)
-managementReportsRouter.post('/:id/request-revision', requireActiveRole(RoleCode.DIRECTOR), async (req: Request, res: Response, next: NextFunction) => {
+managementReportsRouter.post('/:id/request-revision', requireActiveRole(RoleCode.DIRECTOR), enforceManagementReportSoD, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const companyId = activeCompanyId(req);
     const userId = req.user!.id;
@@ -149,7 +158,7 @@ managementReportsRouter.post('/:id/request-revision', requireActiveRole(RoleCode
 });
 
 // Mark reviewed (Director only)
-managementReportsRouter.post('/:id/mark-reviewed', requireActiveRole(RoleCode.DIRECTOR), async (req: Request, res: Response, next: NextFunction) => {
+managementReportsRouter.post('/:id/mark-reviewed', requireActiveRole(RoleCode.DIRECTOR), enforceManagementReportSoD, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const companyId = activeCompanyId(req);
     const userId = req.user!.id;
@@ -162,7 +171,7 @@ managementReportsRouter.post('/:id/mark-reviewed', requireActiveRole(RoleCode.DI
 });
 
 // Archive report (Director only)
-managementReportsRouter.post('/:id/archive', requireActiveRole(RoleCode.DIRECTOR), async (req: Request, res: Response, next: NextFunction) => {
+managementReportsRouter.post('/:id/archive', requireActiveRole(RoleCode.DIRECTOR), enforceManagementReportSoD, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const companyId = activeCompanyId(req);
     const userId = req.user!.id;

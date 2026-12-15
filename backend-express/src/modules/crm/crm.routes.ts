@@ -12,7 +12,8 @@ import prisma from '../../config/database';
 import { CRMService } from './crm.service';
 import { createCrudRouter } from '../../utils/crud-factory';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../utils/errors';
-import { requireActiveRole, requireAdminForWrite } from '../../middlewares/rbac.middleware';
+import { requireActiveRole, requireAdminForWrite, requireModulePermission, requireModuleTier } from '../../middlewares/rbac.middleware';
+import { enforceSoD } from '../../middleware/sod.middleware';
 import { isCompanyAdmin, isSuperAdmin, RoleCode } from '../../types/roles';
 import { hasModuleAssignmentCapability, isUsableModuleAssignment } from '../../utils/module-assignments';
 import { queueWebhookEvent } from './crm-outbound-webhook.service';
@@ -838,7 +839,11 @@ crmRouter.post('/credit-status-snapshots/calculate', async (req: Request, res: R
 // CUSTOM ACTIONS ON OPPORTUNITIES
 // =============================================================================
 
-crmRouter.post('/quotations/:id/convert-to-order', async (req: Request, res: Response, next: NextFunction) => {
+crmRouter.post(
+  '/quotations/:id/convert-to-order',
+  requireModulePermission('CRM', 'approve'),
+  requireModuleTier('CRM', 2),
+  async (req: Request, res: Response, next: NextFunction) => {
   try {
     const companyId = activeCompanyId(req);
     const quotation = await prisma.sales_quotation.findFirst({
@@ -863,7 +868,11 @@ crmRouter.post('/quotations/:id/convert-to-order', async (req: Request, res: Res
  * Data/side effects: Delegates to the referenced service or performs the operation shown in the handler.
  * Errors: Expected failures are forwarded to the global error middleware through `next` or the route's explicit error response.
  */
-crmRouter.post('/opportunities/:id/process-deal-won', async (req: Request, res: Response, next: NextFunction) => {
+crmRouter.post(
+  '/opportunities/:id/process-deal-won',
+  requireModulePermission('CRM', 'approve'),
+  requireModuleTier('CRM', 2),
+  async (req: Request, res: Response, next: NextFunction) => {
   try {
     await assertSalesOwnsModelRecord(req, 'crm_opportunity', String(req.params.id));
     const result = await CRMService.processDealWon(req.params.id, req.user, activeCompanyId(req));
@@ -963,7 +972,22 @@ crmRouter.get('/opportunities/:id/customer-360', async (req: Request, res: Respo
  * Data/side effects: Uses Prisma model(s) `crm_executive_approval` in the handler path.
  * Errors: Expected failures are forwarded to the global error middleware through `next` or the route's explicit error response.
  */
-crmRouter.post('/executive-approvals/:id/decide', requireActiveRole(RoleCode.DIRECTOR, RoleCode.CRM_LEAD), async (req: Request, res: Response, next: NextFunction) => {
+const enforceExecutiveApprovalSoD = enforceSoD({
+  getCreatorId: async (req) => {
+    const approval = await prisma.crm_executive_approval.findFirst({
+      where: { id: req.params.id, company_id: activeCompanyId(req) },
+      select: { requested_by: true },
+    });
+    return approval?.requested_by ?? null;
+  },
+  action: 'decide_executive_approval',
+});
+
+crmRouter.post(
+  '/executive-approvals/:id/decide',
+  requireActiveRole(RoleCode.DIRECTOR, RoleCode.CRM_LEAD),
+  enforceExecutiveApprovalSoD,
+  async (req: Request, res: Response, next: NextFunction) => {
   try {
     const companyId = activeCompanyId(req);
     const approval = await prisma.crm_executive_approval.findFirst({
@@ -990,7 +1014,11 @@ crmRouter.post('/executive-approvals/:id/decide', requireActiveRole(RoleCode.DIR
  * Data/side effects: Uses Prisma model(s) `crm_executive_approval` in the handler path.
  * Errors: Expected failures are forwarded to the global error middleware through `next` or the route's explicit error response.
  */
-crmRouter.post('/executive-approvals/:id/approve', requireActiveRole(RoleCode.DIRECTOR, RoleCode.CRM_LEAD), async (req: Request, res: Response, next: NextFunction) => {
+crmRouter.post(
+  '/executive-approvals/:id/approve',
+  requireActiveRole(RoleCode.DIRECTOR, RoleCode.CRM_LEAD),
+  enforceExecutiveApprovalSoD,
+  async (req: Request, res: Response, next: NextFunction) => {
   try {
     const updated = await decideExecutiveApproval(req, 'APPROVED');
     res.json(updated);
@@ -1007,7 +1035,11 @@ crmRouter.post('/executive-approvals/:id/approve', requireActiveRole(RoleCode.DI
  * Data/side effects: Uses Prisma model(s) `crm_executive_approval` in the handler path.
  * Errors: Expected failures are forwarded to the global error middleware through `next` or the route's explicit error response.
  */
-crmRouter.post('/executive-approvals/:id/reject', requireActiveRole(RoleCode.DIRECTOR, RoleCode.CRM_LEAD), async (req: Request, res: Response, next: NextFunction) => {
+crmRouter.post(
+  '/executive-approvals/:id/reject',
+  requireActiveRole(RoleCode.DIRECTOR, RoleCode.CRM_LEAD),
+  enforceExecutiveApprovalSoD,
+  async (req: Request, res: Response, next: NextFunction) => {
   try {
     const updated = await decideExecutiveApproval(req, 'REJECTED');
     res.json(updated);
@@ -1435,7 +1467,11 @@ async function handleAssignCrmRecord(
     let resolvedDeptId = departmentId;
     if (ownerUserId) {
       const targetUser = await prisma.iam_user.findFirst({
-        where: { id: ownerUserId, is_active: true },
+        where: {
+          id: ownerUserId,
+          is_active: true,
+          ...(req.tenantId ? { tenant_id: req.tenantId } : {}),
+        },
         select: { id: true, full_name: true, email: true, department_id: true },
       });
       if (!targetUser) {
@@ -1914,7 +1950,26 @@ crmRouter.use('/opportunities', createCrmCrudRouter({
     await prisma.sales_quotation.updateMany({ where: { opportunity_id: existing.id, company_id: existing.company_id }, data: { opportunity_id: null } });
   },
 }));
-crmRouter.use('/opportunity-products', createCrmCrudRouter({ modelName: 'crm_opportunity_product' }));
+crmRouter.use('/opportunity-products', createCrmCrudRouter({
+  modelName: 'crm_opportunity_product',
+  beforeCreate: async (req, data) => {
+    if (data?.opportunity_id) {
+      await assertSalesOwnsModelRecord(req, 'crm_opportunity', String(data.opportunity_id));
+    }
+    return data;
+  },
+  beforeUpdate: async (req, data, existing) => {
+    if (existing?.opportunity_id) {
+      await assertSalesOwnsModelRecord(req, 'crm_opportunity', String(existing.opportunity_id));
+    }
+    return data;
+  },
+  beforeDelete: async (req, existing) => {
+    if (existing?.opportunity_id) {
+      await assertSalesOwnsModelRecord(req, 'crm_opportunity', String(existing.opportunity_id));
+    }
+  },
+}));
 crmRouter.use('/activities', createCrmCrudRouter({ modelName: 'crm_activity', searchFields: ['subject', 'activity_type'],
   beforeCreate: async (req, data) => {
     if (data.meeting_minutes_id) {
@@ -1931,13 +1986,18 @@ crmRouter.use('/activities', createCrmCrudRouter({ modelName: 'crm_activity', se
     return data;
   },
 }));
-crmRouter.use('/pipelines', createCrmCrudRouter({ modelName: 'crm_pipeline', searchFields: ['pipeline_name', 'pipeline_code'] }));
-crmRouter.use('/pipeline-stages', createCrmCrudRouter({ modelName: 'crm_pipeline_stage', searchFields: ['stage_name', 'stage_code'] }));
-crmRouter.use('/opportunity-stage-histories', createCrmCrudRouter({ modelName: 'crm_opportunity_stage_history' }));
+const requireCrmPipelineConfigWrite = (req: Request, res: Response, next: NextFunction) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase())) return next();
+  return requireActiveRole(RoleCode.DIRECTOR, RoleCode.CRM_LEAD, RoleCode.COMPANY_ADMIN)(req, res, next);
+};
+
+crmRouter.use('/pipelines', requireCrmPipelineConfigWrite, createCrmCrudRouter({ modelName: 'crm_pipeline', searchFields: ['pipeline_name', 'pipeline_code'] }));
+crmRouter.use('/pipeline-stages', requireCrmPipelineConfigWrite, createCrmCrudRouter({ modelName: 'crm_pipeline_stage', searchFields: ['stage_name', 'stage_code'] }));
+crmRouter.use('/opportunity-stage-histories', createCrmCrudRouter({ modelName: 'crm_opportunity_stage_history', readOnly: true }));
 // Decisions must go through the Director-only commands above. Data Explorer
 // may inspect approval rows but must not mutate them through generic CRUD.
 crmRouter.use('/executive-approvals', createCrmCrudRouter({ modelName: 'crm_executive_approval', readOnly: true }));
-crmRouter.use('/credit-status-snapshots', createCrmCrudRouter({ modelName: 'crm_credit_status_snapshot' }));
+crmRouter.use('/credit-status-snapshots', createCrmCrudRouter({ modelName: 'crm_credit_status_snapshot', readOnly: true }));
 crmRouter.use('/channel-accounts', createCrmCrudRouter({ modelName: 'crm_channel_account' }));
 crmRouter.use('/conversations', createCrmCrudRouter({ modelName: 'crm_conversation' }));
 crmRouter.use('/conversation-participants', createCrmCrudRouter({ modelName: 'crm_conversation_participant' }));

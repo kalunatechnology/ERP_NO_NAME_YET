@@ -387,16 +387,14 @@ publicAuthRouter.post('/passkey/login-options', sensitiveAuthRateLimiter, async 
       where: { email },
       select: { id: true, email: true, is_superuser: true, is_active: true },
     });
-    if (!user || !user.is_active || !user.is_superuser) {
-      throw new ForbiddenError('Login passkey hanya tersedia untuk akun Super Admin aktif.');
-    }
-
-    const creds = await prisma.$queryRawUnsafe<Array<any>>(
-      `SELECT "credential_id", "transports" FROM "iam_webauthn_credential" WHERE "user_id" = $1`,
-      user.id,
-    );
-    if (!creds.length) {
-      throw new ValidationError('Belum ada passkey yang terdaftar untuk akun Super Admin ini.');
+    const creds = user && user.is_active && user.is_superuser
+      ? await prisma.$queryRawUnsafe<Array<any>>(
+          `SELECT "credential_id", "transports" FROM "iam_webauthn_credential" WHERE "user_id" = $1`,
+          user.id,
+        )
+      : [];
+    if (!user || !user.is_active || !user.is_superuser || !creds.length) {
+      throw new ForbiddenError('Login passkey tidak tersedia untuk akun ini.');
     }
 
     const { rpId } = resolveRpIdFromRequest(req.headers.origin, req.headers.host);
@@ -513,13 +511,31 @@ publicAuthRouter.get('/sso/discovery', sensitiveAuthRateLimiter, async (req: Req
   }
 });
 
+function resolveSafeOidcCallbackUrl(req: Request): string {
+  const allowedHosts = new Set<string>(['localhost:8001', '127.0.0.1:8001', 'localhost:3000', '127.0.0.1:3000']);
+  for (const origin of env.CORS_ALLOWED_ORIGINS) {
+    try {
+      allowedHosts.add(new URL(origin).host.toLowerCase());
+    } catch {
+      // ignore invalid origin
+    }
+  }
+  const rawHost = String(req.headers.host || 'localhost:8001').split(',')[0].trim().toLowerCase();
+  const safeHost = allowedHosts.has(rawHost) || /\.markasuite\.com(:\d+)?$/i.test(rawHost) || /\.arsalynk\.com(:\d+)?$/i.test(rawHost)
+    ? rawHost
+    : 'localhost:8001';
+  const isLocal = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(safeHost);
+  const proto = isLocal
+    ? String(req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim()
+    : 'https';
+  return `${proto === 'https' ? 'https' : 'http'}://${safeHost}/api/v1/auth/sso/oidc/callback`;
+}
+
 publicAuthRouter.get('/sso/oidc/start', sensitiveAuthRateLimiter, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const companyId = String(req.query.company_id || '').trim();
     if (!companyId) throw new ValidationError('company_id wajib diisi.');
-    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim();
-    const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'localhost:8001').split(',')[0].trim();
-    const callbackUrl = `${proto}://${host}/api/v1/auth/sso/oidc/callback`;
+    const callbackUrl = resolveSafeOidcCallbackUrl(req);
     const authUrl = await buildOidcAuthorizationUrl(companyId, callbackUrl);
     res.redirect(authUrl);
   } catch (err) {
@@ -546,9 +562,7 @@ publicAuthRouter.get('/sso/oidc/callback', sensitiveAuthRateLimiter, async (req:
       throw new ForbiddenError('Konfigurasi OIDC company tidak ditemukan.');
     }
 
-    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim();
-    const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'localhost:8001').split(',')[0].trim();
-    const redirectUri = `${proto}://${host}/api/v1/auth/sso/oidc/callback`;
+    const redirectUri = resolveSafeOidcCallbackUrl(req);
     const clientSecret = decryptSsoSecret(cfg.oidc_client_secret_encrypted || '');
 
     const tokenRes = await fetch(cfg.oidc_token_endpoint, {
@@ -566,23 +580,17 @@ publicAuthRouter.get('/sso/oidc/callback', sensitiveAuthRateLimiter, async (req:
       throw new ForbiddenError('Gagal menukar authorization code OIDC dengan IdP.');
     }
     const tokenJson: any = await tokenRes.json();
-    let email = '';
-    if (cfg.oidc_userinfo_endpoint && tokenJson.access_token) {
-      const userInfoRes = await fetch(cfg.oidc_userinfo_endpoint, {
-        headers: { Authorization: `Bearer ${tokenJson.access_token}` },
-      });
-      if (userInfoRes.ok) {
-        const ui: any = await userInfoRes.json();
-        email = String(ui?.email || '').trim().toLowerCase();
-      }
+    if (!cfg.oidc_userinfo_endpoint || !tokenJson.access_token) {
+      throw new ForbiddenError('Konfigurasi OIDC userinfo endpoint atau access token IdP tidak tersedia.');
     }
-    if (!email && tokenJson.id_token) {
-      const parts = String(tokenJson.id_token).split('.');
-      if (parts.length >= 2) {
-        const claims = JSON.parse(base64UrlDecode(parts[1]).toString('utf8'));
-        email = String(claims?.email || '').trim().toLowerCase();
-      }
+    const userInfoRes = await fetch(cfg.oidc_userinfo_endpoint, {
+      headers: { Authorization: `Bearer ${tokenJson.access_token}` },
+    });
+    if (!userInfoRes.ok) {
+      throw new ForbiddenError('Gagal mengambil profil pengguna terverifikasi dari IdP OIDC.');
     }
+    const ui: any = await userInfoRes.json();
+    const email = String(ui?.email || '').trim().toLowerCase();
     if (!email) throw new ForbiddenError('IdP OIDC tidak mengembalikan klaim email.');
 
     const allowedDomains: string[] = Array.isArray(cfg.allowed_domains) ? cfg.allowed_domains : [];
@@ -612,56 +620,11 @@ publicAuthRouter.get('/sso/oidc/callback', sensitiveAuthRateLimiter, async (req:
   }
 });
 
-publicAuthRouter.post('/sso/saml/acs', sensitiveAuthRateLimiter, async (req: Request, res: Response, next: NextFunction) => {
+publicAuthRouter.post('/sso/saml/acs', sensitiveAuthRateLimiter, async (_req: Request, _res: Response, next: NextFunction) => {
   try {
-    await ensureEnterpriseAuthTables();
-    const samlResponseB64 = String(req.body.SAMLResponse || '').trim();
-    const relayState = String(req.body.RelayState || '').trim();
-    if (!samlResponseB64) throw new ValidationError('SAMLResponse wajib diisi.');
-
-    const xml = Buffer.from(samlResponseB64, 'base64').toString('utf8');
-    const issuerMatch = xml.match(/<(?:saml2?:)?Issuer[^>]*>([^<]+)<\/(?:saml2?:)?Issuer>/i);
-    const nameIdMatch = xml.match(/<(?:saml2?:)?NameID[^>]*>([^<]+)<\/(?:saml2?:)?NameID>/i);
-    const issuer = issuerMatch?.[1]?.trim() || '';
-    const email = nameIdMatch?.[1]?.trim().toLowerCase() || '';
-    if (!issuer || !email) {
-      throw new ForbiddenError('Assertion SAML 2.0 tidak memiliki Issuer atau NameID email yang valid.');
-    }
-
-    const cfgRows = await prisma.$queryRawUnsafe<Array<any>>(
-      `SELECT * FROM "iam_tenant_sso_config"
-       WHERE "enabled" = true AND "provider_type" = 'SAML2' AND "saml_entity_id" = $1
-       ${relayState ? 'AND "company_id" = $2' : ''}
-       LIMIT 1`,
-      ...(relayState ? [issuer, relayState] : [issuer]),
+    throw new ForbiddenError(
+      'SAML 2.0 ACS dinonaktifkan sementara karena verifikasi XML Digital Signature penuh belum diaktifkan. Gunakan OIDC SSO.',
     );
-    const cfg = cfgRows[0];
-    if (!cfg) {
-      throw new ForbiddenError('Issuer SAML 2.0 tidak terdaftar atau SSO belum diaktifkan.');
-    }
-
-    const allowedDomains: string[] = Array.isArray(cfg.allowed_domains) ? cfg.allowed_domains : [];
-    const domain = email.split('@')[1] || '';
-    if (allowedDomains.length > 0 && !allowedDomains.map((d) => String(d).toLowerCase()).includes(domain)) {
-      throw new ForbiddenError('Domain email SAML tidak diizinkan untuk company ini.');
-    }
-
-    const user = await prisma.iam_user.findUnique({ where: { email }, select: { id: true, is_active: true } });
-    if (!user || !user.is_active) {
-      throw new ForbiddenError('Akun pengguna belum terdaftar atau tidak aktif di MarkaSuite.');
-    }
-
-    const userContext = await AccountsService.getCurrentUser(user.id);
-    const tokens = signTokenPair({
-      userId: userContext.id,
-      email: userContext.email,
-      full_name: userContext.full_name ?? '',
-      tenant_id: userContext.tenant_id ?? null,
-      roles: (userContext.roles ?? []).map((r: any) => String(typeof r === 'string' ? r : (r?.role_code ?? ''))).filter(Boolean),
-    });
-    setSessionCookies(req, res, tokens);
-    const frontendOrigin = env.CORS_ALLOWED_ORIGINS.find((o) => o.startsWith('https://')) || env.CORS_ALLOWED_ORIGINS[0] || '/';
-    res.redirect(`${frontendOrigin}/dashboard`);
   } catch (err) {
     next(err);
   }

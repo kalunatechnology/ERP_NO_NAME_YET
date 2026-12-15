@@ -9,12 +9,13 @@ interface WindowCounter {
 
 const ipWindowStore = new Map<string, WindowCounter>();
 const accountFailureStore = new Map<string, WindowCounter>();
-const lockedAccounts = new Map<string, { lockedAt: number; reason: string; attempts: number }>();
+const lockedAccounts = new Map<string, { lockedAt: number; unlockAt: number; reason: string; attempts: number }>();
 
 const LOGIN_IP_MAX = 20;
 const LOGIN_IP_WINDOW_MS = 15 * 60 * 1000; // 15 menit
 const LOGIN_ACCOUNT_MAX_FAILURES = 5;
 const LOGIN_ACCOUNT_WINDOW_MS = 15 * 60 * 1000; // 15 menit
+const LOGIN_ACCOUNT_LOCKOUT_MS = 15 * 60 * 1000; // 15 menit TTL lockout
 
 const SIGNUP_IP_MAX = 3;
 const SIGNUP_IP_WINDOW_MS = 60 * 60 * 1000; // 1 jam
@@ -31,9 +32,16 @@ const MFA_VERIFY_WINDOW_MS = 10 * 60 * 1000; // 10 menit
 const mfaFailureStore = new Map<string, WindowCounter>();
 
 function pruneExpired(store: Map<string, WindowCounter>, now = Date.now()) {
-  if (store.size < 500) return;
+  if (store.size < 200) return;
   for (const [key, entry] of store.entries()) {
     if (entry.resetAt <= now) store.delete(key);
+  }
+}
+
+function pruneExpiredLocks(now = Date.now()) {
+  if (lockedAccounts.size < 200) return;
+  for (const [key, entry] of lockedAccounts.entries()) {
+    if (entry.unlockAt <= now) lockedAccounts.delete(key);
   }
 }
 
@@ -87,7 +95,27 @@ function incrementWindow(store: Map<string, WindowCounter>, key: string, windowM
 
 export function isAccountLocked(identifier: string): boolean {
   const id = normalizeIdentifier(identifier);
-  return Boolean(id && lockedAccounts.has(id));
+  if (!id) return false;
+  const entry = lockedAccounts.get(id);
+  if (!entry) return false;
+  if (Date.now() >= entry.unlockAt) {
+    lockedAccounts.delete(id);
+    return false;
+  }
+  return true;
+}
+
+export function getAccountLockRemainingSeconds(identifier: string): number {
+  const id = normalizeIdentifier(identifier);
+  if (!id) return 0;
+  const entry = lockedAccounts.get(id);
+  if (!entry) return 0;
+  const remaining = Math.ceil((entry.unlockAt - Date.now()) / 1000);
+  if (remaining <= 0) {
+    lockedAccounts.delete(id);
+    return 0;
+  }
+  return remaining;
 }
 
 export function unlockAuthAccount(identifier: string): boolean {
@@ -106,8 +134,11 @@ export function recordAuthFailure(ip: string, identifier: string): { locked: boo
   const compositeKey = `${ip}:${id}`;
   const entry = incrementWindow(accountFailureStore, compositeKey, LOGIN_ACCOUNT_WINDOW_MS);
   if (entry.count >= LOGIN_ACCOUNT_MAX_FAILURES) {
+    const now = Date.now();
+    pruneExpiredLocks(now);
     lockedAccounts.set(id, {
-      lockedAt: Date.now(),
+      lockedAt: now,
+      unlockAt: now + LOGIN_ACCOUNT_LOCKOUT_MS,
       reason: 'Terlalu banyak percobaan login gagal',
       attempts: entry.count,
     });
@@ -127,13 +158,14 @@ export function loginRateLimiter(req: Request, res: Response, next: NextFunction
   const identifier = normalizeIdentifier(req.body?.email || req.body?.username);
 
   if (identifier && isAccountLocked(identifier)) {
-    res.setHeader('Retry-After', String(Math.ceil(LOGIN_ACCOUNT_WINDOW_MS / 1000)));
+    const retryAfter = Math.max(1, getAccountLockRemainingSeconds(identifier));
+    res.setHeader('Retry-After', String(retryAfter));
     void logAuthSecurityEvent('AUTH_ACCOUNT_LOCKED', req, hashIdentifier(identifier), 'Locked account login attempt');
     res.status(423).json({
       success: false,
       error_code: 'ACCOUNT_LOCKED',
       message:
-        'Akun dikunci karena terlalu banyak percobaan login gagal (maksimal 5 kali). Hubungi Administrator TI untuk membuka kunci akun.',
+        `Akun dikunci sementara karena terlalu banyak percobaan login gagal (maksimal 5 kali). Coba lagi dalam ${Math.ceil(retryAfter / 60)} menit atau hubungi Administrator TI.`,
     });
     return;
   }

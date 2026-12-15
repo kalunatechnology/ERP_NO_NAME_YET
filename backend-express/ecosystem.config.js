@@ -17,11 +17,17 @@ module.exports = {
       autorestart: true,
       watch: false,
       max_memory_restart: '1G',
+      env: {
+        NODE_ENV: 'production',
+        PORT: 8001,
+        ERP_ENFORCE_ADMIN_MFA: 'true',
+      },
       env_production: {
         NODE_ENV: 'production',
         PORT: 8001,
         ERP_ENFORCE_ADMIN_MFA: 'true',
       },
+    },
     {
       name: 'erp-marbot-ke-worker',
       script: './dist/scripts/run_knowledge_engine.js',
@@ -31,6 +37,9 @@ module.exports = {
       autorestart: true,
       watch: false,
       max_memory_restart: '512M',
+      env: {
+        NODE_ENV: 'production',
+      },
       env_production: {
         NODE_ENV: 'production',
       },
