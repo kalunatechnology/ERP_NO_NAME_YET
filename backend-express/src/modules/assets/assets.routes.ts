@@ -188,7 +188,8 @@ assetsRouter.use('/asset-categories', createCrudRouter({
   modelName: 'asset_category',
   searchFields: ['category_name', 'category_code'],
   beforeCreate: async (req, data) => {
-    const companyId = req.user?.company_id || (req.headers['x-company-id'] as string) || '10000000-0000-0000-0000-000000000001';
+    const companyId = req.companyId;
+    if (!companyId) throw new ForbiddenError('Pilih company sebelum mengakses assets.');
     let assetAccountId = data.asset_account_id;
     let accumDepAccountId = data.accumulated_depreciation_account_id;
     let depExpAccountId = data.depreciation_expense_account_id;

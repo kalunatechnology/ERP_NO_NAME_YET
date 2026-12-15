@@ -6,12 +6,21 @@
  * Integration: Used through static imports, Express/Next framework discovery, or an explicit npm/script entry point as applicable.
  * Dependencies and side effects: See each documented function; database, browser storage, network, and response mutations are called out where present.
  */
+import crypto from 'crypto';
 import { Router, Request, Response, NextFunction } from 'express';
 import prisma from '../../config/database';
 import { createCrudRouter } from '../../utils/crud-factory';
 import { ForbiddenError, NotFoundError } from '../../utils/errors';
+import { requireModulePermission } from '../../middlewares/rbac.middleware';
 
 export const logisticsRouter = Router();
+
+logisticsRouter.use((req: Request, res: Response, next: NextFunction) => {
+  const method = req.method.toUpperCase();
+  if (['GET', 'HEAD', 'OPTIONS'].includes(method)) return next();
+  if (method === 'DELETE') return requireModulePermission('LOGISTICS', 'delete')(req, res, next);
+  return requireModulePermission('LOGISTICS', 'write')(req, res, next);
+});
 
 // Custom action: proof of delivery
 /**

@@ -1474,8 +1474,14 @@ async function handleAssignCrmRecord(
         },
         select: { id: true, full_name: true, email: true, department_id: true },
       });
-      if (!targetUser) {
-        throw new ValidationError('User PIC Sales tidak ditemukan atau tidak aktif.');
+      const targetCompanyRole = targetUser
+        ? await prisma.iam_user_role.findFirst({
+            where: { user_id: targetUser.id, company_id: companyId },
+            select: { id: true },
+          })
+        : null;
+      if (!targetUser || !targetCompanyRole) {
+        throw new ValidationError('User PIC Sales tidak ditemukan atau tidak terdaftar pada company aktif.');
       }
       if (resolvedDeptId === undefined && targetUser.department_id) {
         resolvedDeptId = targetUser.department_id;
@@ -1953,20 +1959,37 @@ crmRouter.use('/opportunities', createCrmCrudRouter({
 crmRouter.use('/opportunity-products', createCrmCrudRouter({
   modelName: 'crm_opportunity_product',
   beforeCreate: async (req, data) => {
-    if (data?.opportunity_id) {
-      await assertSalesOwnsModelRecord(req, 'crm_opportunity', String(data.opportunity_id));
-    }
+    const oppId = String(data?.opportunity_id || '').trim();
+    if (!oppId) throw new ValidationError('opportunity_id wajib diisi.');
+    const opp = await prisma.crm_opportunity.findFirst({
+      where: { id: oppId, company_id: activeCompanyId(req) },
+      select: { id: true },
+    });
+    if (!opp) throw new NotFoundError('Opportunity');
+    await assertSalesOwnsModelRecord(req, 'crm_opportunity', oppId);
     return data;
   },
   beforeUpdate: async (req, data, existing) => {
-    if (existing?.opportunity_id) {
-      await assertSalesOwnsModelRecord(req, 'crm_opportunity', String(existing.opportunity_id));
+    const oppId = String(existing?.opportunity_id || '').trim();
+    if (oppId) {
+      const opp = await prisma.crm_opportunity.findFirst({
+        where: { id: oppId, company_id: activeCompanyId(req) },
+        select: { id: true },
+      });
+      if (!opp) throw new NotFoundError('Opportunity');
+      await assertSalesOwnsModelRecord(req, 'crm_opportunity', oppId);
     }
     return data;
   },
   beforeDelete: async (req, existing) => {
-    if (existing?.opportunity_id) {
-      await assertSalesOwnsModelRecord(req, 'crm_opportunity', String(existing.opportunity_id));
+    const oppId = String(existing?.opportunity_id || '').trim();
+    if (oppId) {
+      const opp = await prisma.crm_opportunity.findFirst({
+        where: { id: oppId, company_id: activeCompanyId(req) },
+        select: { id: true },
+      });
+      if (!opp) throw new NotFoundError('Opportunity');
+      await assertSalesOwnsModelRecord(req, 'crm_opportunity', oppId);
     }
   },
 }));

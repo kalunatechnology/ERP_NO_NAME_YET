@@ -976,12 +976,14 @@ async function resolveProjectDepartment(
     where: { id: companyId },
     select: { tenant_id: true },
   });
+  if (!company?.tenant_id) return null;
   const userWithDept = await prisma.iam_user.findFirst({
     where: {
       id: idOrCode,
-      ...(company?.tenant_id ? { tenant_id: company.tenant_id } : {}),
+      tenant_id: company.tenant_id,
     },
     select: {
+      id: true,
       department_id: true,
       department: {
         select: { id: true, code: true, name: true },
@@ -989,6 +991,11 @@ async function resolveProjectDepartment(
     },
   });
   if (userWithDept?.department) {
+    const companyMembership = await prisma.iam_user_role.findFirst({
+      where: { user_id: userWithDept.id, company_id: companyId },
+      select: { id: true },
+    });
+    if (!companyMembership) return null;
     return {
       id: userWithDept.department.id,
       code: userWithDept.department.code,

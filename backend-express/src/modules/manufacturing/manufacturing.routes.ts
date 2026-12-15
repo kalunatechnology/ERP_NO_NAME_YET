@@ -11,8 +11,16 @@ import prisma from '../../config/database';
 import { createCrudRouter } from '../../utils/crud-factory';
 import { ForbiddenError, NotFoundError, ValidationError } from '../../utils/errors';
 import { issueProductionMaterials } from './material-issue.service';
+import { requireModulePermission } from '../../middlewares/rbac.middleware';
 
 export const manufacturingRouter = Router();
+
+manufacturingRouter.use((req: Request, res: Response, next: NextFunction) => {
+  const method = req.method.toUpperCase();
+  if (['GET', 'HEAD', 'OPTIONS'].includes(method)) return next();
+  if (method === 'DELETE') return requireModulePermission('MANUFACTURING', 'delete')(req, res, next);
+  return requireModulePermission('MANUFACTURING', 'write')(req, res, next);
+});
 
 function companyId(req: Request): string {
   if (!req.companyId) throw new ForbiddenError('Pilih company sebelum mengakses manufacturing.');
@@ -113,7 +121,28 @@ manufacturingRouter.use('/bom-versions', createCrudRouter({ modelName: 'mfg_bom_
 manufacturingRouter.use('/bom-lines', createCrudRouter({ modelName: 'mfg_bom_line', searchFields: ['description'] }));
 manufacturingRouter.use('/routings', createCrudRouter({ modelName: 'mfg_routing', searchFields: ['routing_name', 'routing_code'] }));
 manufacturingRouter.use('/routing-operations', createCrudRouter({ modelName: 'mfg_routing_operation' }));
-manufacturingRouter.use('/production-orders', createCrudRouter({ modelName: 'mfg_production_order', searchFields: ['order_number'] }));
+manufacturingRouter.use('/production-orders', createCrudRouter({
+  modelName: 'mfg_production_order',
+  searchFields: ['order_number'],
+  beforeCreate: (_req, data) => {
+    const { status: _s, material_status: _ms, ...rest } = data;
+    return { ...rest, status: 'DRAFT' };
+  },
+  beforeUpdate: (_req, data, existing) => {
+    const currentStatus = String(existing?.status || '').toUpperCase();
+    if (['RELEASED', 'IN_PROGRESS', 'COMPLETED', 'CLOSED', 'CANCELLED'].includes(currentStatus)) {
+      throw new ValidationError(`Production order berstatus ${currentStatus} tidak dapat diubah melalui CRUD generik.`);
+    }
+    const { status: _s, material_status: _ms, ...rest } = data;
+    return rest;
+  },
+  beforeDelete: (_req, existing) => {
+    const currentStatus = String(existing?.status || '').toUpperCase();
+    if (currentStatus !== 'DRAFT') {
+      throw new ValidationError(`Production order berstatus ${currentStatus} tidak dapat dihapus.`);
+    }
+  },
+}));
 manufacturingRouter.use('/production-materials', createCrudRouter({ modelName: 'mfg_production_material',
   beforeUpdate: async (_req, data, existing) => {
     const order = existing.production_order_id
@@ -129,7 +158,28 @@ manufacturingRouter.use('/production-materials', createCrudRouter({ modelName: '
     if (order?.material_status === 'ISSUED') throw new ValidationError('Material yang sudah di-issue tidak dapat dihapus.');
   },
 }));
-manufacturingRouter.use('/work-orders', createCrudRouter({ modelName: 'mfg_work_order', searchFields: ['work_order_number'] }));
+manufacturingRouter.use('/work-orders', createCrudRouter({
+  modelName: 'mfg_work_order',
+  searchFields: ['work_order_number'],
+  beforeCreate: (_req, data) => {
+    const { status: _s, actual_start_at: _sa, actual_end_at: _ea, ...rest } = data;
+    return { ...rest, status: 'DRAFT' };
+  },
+  beforeUpdate: (_req, data, existing) => {
+    const currentStatus = String(existing?.status || '').toUpperCase();
+    if (['IN_PROGRESS', 'COMPLETED', 'CLOSED', 'CANCELLED'].includes(currentStatus)) {
+      throw new ValidationError(`Work order berstatus ${currentStatus} tidak dapat diubah melalui CRUD generik.`);
+    }
+    const { status: _s, actual_start_at: _sa, actual_end_at: _ea, ...rest } = data;
+    return rest;
+  },
+  beforeDelete: (_req, existing) => {
+    const currentStatus = String(existing?.status || '').toUpperCase();
+    if (['IN_PROGRESS', 'COMPLETED', 'CLOSED'].includes(currentStatus)) {
+      throw new ValidationError(`Work order berstatus ${currentStatus} tidak dapat dihapus.`);
+    }
+  },
+}));
 manufacturingRouter.use('/labor-logs', createCrudRouter({ modelName: 'mfg_labor_log' }));
 manufacturingRouter.use('/machine-logs', createCrudRouter({ modelName: 'mfg_machine_log' }));
 manufacturingRouter.use('/production-outputs', createCrudRouter({ modelName: 'mfg_production_output' }));

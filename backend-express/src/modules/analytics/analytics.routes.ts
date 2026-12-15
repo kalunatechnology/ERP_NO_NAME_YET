@@ -8,8 +8,16 @@
  */
 import { Router, Request, Response, NextFunction } from 'express';
 import { createCrudRouter } from '../../utils/crud-factory';
+import { requireModulePermission } from '../../middlewares/rbac.middleware';
 
 export const analyticsRouter = Router();
+
+analyticsRouter.use((req: Request, res: Response, next: NextFunction) => {
+  const method = req.method.toUpperCase();
+  if (['GET', 'HEAD', 'OPTIONS'].includes(method)) return next();
+  if (method === 'DELETE') return requireModulePermission('ANALYTICS', 'delete')(req, res, next);
+  return requireModulePermission('ANALYTICS', 'write')(req, res, next);
+});
 
 // Custom action: recalculate KPIs
 /**
@@ -41,11 +49,11 @@ analyticsRouter.post('/alerts/evaluate', async (_req: Request, res: Response, _n
 analyticsRouter.use('/kpis', createCrudRouter({ modelName: 'analytics_kpi_definition', searchFields: ['kpi_name', 'kpi_code'] }));
 analyticsRouter.use('/kpi-definitions', createCrudRouter({ modelName: 'analytics_kpi_definition', searchFields: ['kpi_name', 'kpi_code'] }));
 analyticsRouter.use('/kpi-targets', createCrudRouter({ modelName: 'analytics_kpi_target' }));
-analyticsRouter.use('/kpi-results', createCrudRouter({ modelName: 'analytics_kpi_result' }));
+analyticsRouter.use('/kpi-results', createCrudRouter({ modelName: 'analytics_kpi_result', readOnly: true }));
 analyticsRouter.use('/dashboards', createCrudRouter({ modelName: 'analytics_dashboard', searchFields: ['dashboard_name'] }));
 analyticsRouter.use('/dashboard-roles', createCrudRouter({ modelName: 'analytics_dashboard_role' }));
 analyticsRouter.use('/widgets', createCrudRouter({ modelName: 'analytics_widget' }));
 analyticsRouter.use('/dashboard-widgets', createCrudRouter({ modelName: 'analytics_widget' }));
 analyticsRouter.use('/alerts', createCrudRouter({ modelName: 'analytics_alert_rule', searchFields: ['alert_name'] }));
 analyticsRouter.use('/alert-rules', createCrudRouter({ modelName: 'analytics_alert_rule', searchFields: ['alert_name'] }));
-analyticsRouter.use('/alert-events', createCrudRouter({ modelName: 'analytics_alert_event' }));
+analyticsRouter.use('/alert-events', createCrudRouter({ modelName: 'analytics_alert_event', readOnly: true }));

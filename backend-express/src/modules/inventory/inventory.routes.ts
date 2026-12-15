@@ -95,7 +95,21 @@ inventoryRouter.get('/balances', async (req: Request, res: Response, next: NextF
 // STOCK MOVEMENTS POST & REVERSAL
 // =============================================================================
 
-inventoryRouter.post('/movements/:id/post', requireModulePermission('INVENTORY', 'approve'), async (req: Request, res: Response, next: NextFunction) => {
+inventoryRouter.post(
+  '/movements/:id/post',
+  requireModulePermission('INVENTORY', 'approve'),
+  requireModuleTier('INVENTORY', 2),
+  enforceSoD({
+    getCreatorId: async (req) => {
+      const move = await prisma.inv_stock_move.findFirst({
+        where: { id: req.params.id, company_id: req.companyId },
+        select: { created_by_id: true },
+      });
+      return move?.created_by_id ?? null;
+    },
+    action: 'post_stock_move',
+  }),
+  async (req: Request, res: Response, next: NextFunction) => {
   try {
     const companyId = requireCompany(req);
     const updated = await postStockMove(req.params.id, companyId, req.user!.id, undefined, {
@@ -463,7 +477,21 @@ inventoryRouter.post('/intercompany-stos', requireModulePermission('INVENTORY', 
   }
 });
 
-inventoryRouter.post('/intercompany-stos/:id/approve', requireModulePermission('INVENTORY', 'approve'), async (req: Request, res: Response, next: NextFunction) => {
+inventoryRouter.post(
+  '/intercompany-stos/:id/approve',
+  requireModulePermission('INVENTORY', 'approve'),
+  requireModuleTier('INVENTORY', 2),
+  enforceSoD({
+    getCreatorId: async (req) => {
+      const sto = await (prisma as any).inv_intercompany_sto.findFirst({
+        where: { id: req.params.id, OR: [{ requesting_company_id: req.companyId }, { supplying_company_id: req.companyId }] },
+        select: { created_by_id: true },
+      });
+      return sto?.created_by_id ?? null;
+    },
+    action: 'approve_intercompany_sto',
+  }),
+  async (req: Request, res: Response, next: NextFunction) => {
   try {
     const companyId = requireCompany(req);
     const result = await approveIntercompanySto(req.params.id, companyId, req.user!.id);
@@ -911,8 +939,29 @@ inventoryRouter.use('/stock-move-lines', createCrudRouter({ modelName: 'inv_stoc
 }));
 inventoryRouter.use('/stock-moves', createCrudRouter({ modelName: 'inv_stock_move', searchFields: ['movement_number', 'movement_type'], ...stockMoveStatusGuard }));
 inventoryRouter.use('/stock-movements', createCrudRouter({ modelName: 'inv_stock_move', searchFields: ['movement_number', 'movement_type'], ...stockMoveStatusGuard }));
-inventoryRouter.use('/stock-reservations', createCrudRouter({ modelName: 'inv_stock_reservation' }));
-inventoryRouter.use('/reservations', createCrudRouter({ modelName: 'inv_stock_reservation' }));
+const stockReservationGuard = {
+  beforeCreate: (_req: Request, data: any) => {
+    const { status: _s, ...rest } = data;
+    return { ...rest, status: 'PENDING' };
+  },
+  beforeUpdate: (_req: Request, data: any, existing: any) => {
+    const currentStatus = String(existing?.status || '').toUpperCase();
+    if (['FULFILLED', 'RELEASED', 'CANCELLED'].includes(currentStatus)) {
+      throw new ValidationError(`Stock reservation berstatus ${currentStatus} tidak dapat diubah.`);
+    }
+    const { status: _s, ...rest } = data;
+    return rest;
+  },
+  beforeDelete: (_req: Request, existing: any) => {
+    const currentStatus = String(existing?.status || '').toUpperCase();
+    if (['ALLOCATED', 'FULFILLED'].includes(currentStatus)) {
+      throw new ValidationError(`Stock reservation berstatus ${currentStatus} tidak dapat dihapus.`);
+    }
+  },
+};
+
+inventoryRouter.use('/stock-reservations', createCrudRouter({ modelName: 'inv_stock_reservation', ...stockReservationGuard }));
+inventoryRouter.use('/reservations', createCrudRouter({ modelName: 'inv_stock_reservation', ...stockReservationGuard }));
 inventoryRouter.use('/stock-ledgers', createCrudRouter({ modelName: 'inv_stock_ledger_entry', readOnly: true }));
 inventoryRouter.use('/stock-balances', createCrudRouter({ modelName: 'inv_stock_balance', readOnly: true }));
 inventoryRouter.use('/stock-counts', createCrudRouter({
@@ -937,7 +986,36 @@ inventoryRouter.use('/stock-counts', createCrudRouter({
     }
   },
 }));
-inventoryRouter.use('/stock-count-lines', createCrudRouter({ modelName: 'inv_stock_count_line' }));
+const assertDraftStockCount = async (req: Request, stockCountId: unknown) => {
+  const id = String(stockCountId || '').trim();
+  if (!id) throw new ValidationError('stock_count_id wajib diisi.');
+  const sc = await prisma.inv_stock_count.findFirst({
+    where: { id, company_id: req.companyId },
+    select: { status: true },
+  });
+  if (!sc) throw new NotFoundError('StockCount');
+  if (['APPROVED', 'COMPLETED', 'POSTED'].includes(String(sc.status || '').toUpperCase())) {
+    throw new ValidationError('Baris stock count yang sudah disetujui/diposting tidak dapat diubah.');
+  }
+};
+
+inventoryRouter.use('/stock-count-lines', createCrudRouter({
+  modelName: 'inv_stock_count_line',
+  beforeCreate: async (req, data) => {
+    await assertDraftStockCount(req, data?.stock_count_id);
+    return data;
+  },
+  beforeUpdate: async (req, data, existing) => {
+    await assertDraftStockCount(req, existing?.stock_count_id);
+    if (data?.stock_count_id && data.stock_count_id !== existing?.stock_count_id) {
+      await assertDraftStockCount(req, data.stock_count_id);
+    }
+    return data;
+  },
+  beforeDelete: async (req, existing) => {
+    await assertDraftStockCount(req, existing?.stock_count_id);
+  },
+}));
 inventoryRouter.use('/valuation-layers', createCrudRouter({ modelName: 'inv_valuation_layer', readOnly: true }));
 inventoryRouter.use('/lots', createCrudRouter({ modelName: 'inv_lot', searchFields: ['lot_number'] }));
 inventoryRouter.use('/serial-numbers', createCrudRouter({ modelName: 'inv_serial_number', searchFields: ['serial_number'] }));

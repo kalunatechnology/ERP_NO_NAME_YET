@@ -340,11 +340,18 @@ masterDataRouter.use('/parties', createCrudRouter({ modelName: 'master_party', s
 masterDataRouter.use('/party-roles', createCrudRouter({ modelName: 'master_party_role', ...partyWriteOwnershipHooks, writeAccessWhere: ownPartyWriteScope }));
 masterDataRouter.use('/contacts', createCrudRouter({ modelName: 'master_contact', searchFields: ['contact_name', 'email', 'phone'], ...partyWriteOwnershipHooks, writeAccessWhere: ownPartyWriteScope }));
 masterDataRouter.use('/addresses', createCrudRouter({ modelName: 'master_address', searchFields: ['address_line1', 'city'], ...partyWriteOwnershipHooks, writeAccessWhere: ownPartyWriteScope }));
+const canManageCustomerCredit = (req: Request) => {
+  const active = String(req.user?.active_role_code ?? '').trim().toUpperCase().replace(/^ROLE-/, '');
+  return isSuperAdmin(req.user?.roles ?? [])
+    || isCompanyAdmin(req.user?.roles ?? [])
+    || [RoleCode.COMPANY_ADMIN, RoleCode.FINANCE, RoleCode.DIRECTOR].map(String).includes(active);
+};
+
 masterDataRouter.use('/customer-profiles', createCrudRouter({
   modelName: 'master_customer_profile',
   beforeCreate: (req, data) => {
     const base = partyWriteOwnershipHooks.beforeCreate(req, data);
-    if (isActiveSales(req)) {
+    if (!canManageCustomerCredit(req)) {
       const { credit_limit: _cl, credit_hold: _ch, ...rest } = base;
       return rest;
     }
@@ -352,7 +359,7 @@ masterDataRouter.use('/customer-profiles', createCrudRouter({
   },
   beforeUpdate: (req, data, existing) => {
     const base = partyWriteOwnershipHooks.beforeUpdate(req, data, existing);
-    if (isActiveSales(req)) {
+    if (!canManageCustomerCredit(req)) {
       const { credit_limit: _cl, credit_hold: _ch, ...rest } = base;
       return rest;
     }
@@ -714,6 +721,19 @@ const updateDepartmentHandler = async (req: Request, res: Response, next: NextFu
     const managerUserId = req.body.manager_user_id !== undefined
       ? (req.body.manager_user_id ? String(req.body.manager_user_id).trim() : null)
       : existing.manager_user_id;
+    if (managerUserId && managerUserId !== existing.manager_user_id) {
+      const validManager = await prisma.iam_user.findFirst({
+        where: {
+          id: managerUserId,
+          is_active: true,
+          ...(req.tenantId ? { tenant_id: req.tenantId } : {}),
+        },
+        select: { id: true },
+      });
+      if (!validManager) {
+        throw new ValidationError('Manager user tidak ditemukan atau tidak berada pada tenant aktif.');
+      }
+    }
     const isCostCenter = req.body.is_cost_center !== undefined ? Boolean(req.body.is_cost_center) : existing.is_cost_center;
     const isActive = req.body.is_active !== undefined
       ? Boolean(req.body.is_active)

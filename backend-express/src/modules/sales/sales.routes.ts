@@ -558,7 +558,7 @@ salesRouter.use('/quotations', createSalesCrudRouter({
 }));
 const assertDraftSalesQuotation = async (req: Request, quotationId: unknown) => {
   const id = String(quotationId || '').trim();
-  if (!id) return;
+  if (!id) throw new ValidationError('quotation_id wajib diisi.');
   const quotation = await prisma.sales_quotation.findFirst({
     where: { id, company_id: activeCompanyId(req) },
     select: { status: true },
@@ -578,6 +578,9 @@ salesRouter.use('/quotation-lines', createSalesCrudRouter({
   },
   beforeUpdate: async (req, data, existing) => {
     await assertDraftSalesQuotation(req, existing?.quotation_id);
+    if (data?.quotation_id && data.quotation_id !== existing?.quotation_id) {
+      throw new ValidationError('Baris tidak dapat dipindahkan ke Quotation lain.');
+    }
     return data;
   },
   beforeDelete: async (req, existing) => {
@@ -658,7 +661,7 @@ salesRouter.use('/contracts', createSalesCrudRouter({
 salesRouter.use('/contract-lines', createSalesCrudRouter({ modelName: 'sales_contract_line', searchFields: ['description'] }));
 const assertDraftSalesOrder = async (req: Request, orderId: unknown) => {
   const id = String(orderId || '').trim();
-  if (!id) return;
+  if (!id) throw new ValidationError('order_id wajib diisi.');
   const order = await prisma.sales_order.findFirst({
     where: { id, company_id: activeCompanyId(req) },
     select: { status: true },
@@ -714,6 +717,9 @@ salesRouter.use('/order-lines', createSalesCrudRouter({
   },
   beforeUpdate: async (req, data, existing) => {
     await assertDraftSalesOrder(req, existing?.order_id);
+    if (data?.order_id && data.order_id !== existing?.order_id) {
+      throw new ValidationError('Baris tidak dapat dipindahkan ke Sales Order lain.');
+    }
     return data;
   },
   beforeDelete: async (req, existing) => {

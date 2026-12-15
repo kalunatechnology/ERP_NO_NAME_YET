@@ -91,7 +91,28 @@ procurementRouter.post(
 });
 
 // REST ViewSets
-procurementRouter.use('/purchase-requisitions', createCrudRouter({ modelName: 'proc_purchase_requisition', searchFields: ['requisition_number'] }));
+procurementRouter.use('/purchase-requisitions', createCrudRouter({
+  modelName: 'proc_purchase_requisition',
+  searchFields: ['requisition_number'],
+  beforeCreate: (_req, data) => {
+    const { status: _s, ...rest } = data;
+    return { ...rest, status: 'DRAFT' };
+  },
+  beforeUpdate: (_req, data, existing) => {
+    const currentStatus = String(existing?.status || '').toUpperCase();
+    if (['APPROVED', 'CONVERTED', 'COMPLETED', 'CLOSED', 'CANCELLED'].includes(currentStatus)) {
+      throw new ValidationError(`Purchase Requisition berstatus ${currentStatus} tidak dapat diubah.`);
+    }
+    const { status: _s, ...rest } = data;
+    return rest;
+  },
+  beforeDelete: (_req, existing) => {
+    const currentStatus = String(existing?.status || '').toUpperCase();
+    if (currentStatus !== 'DRAFT') {
+      throw new ValidationError(`Purchase Requisition berstatus ${currentStatus} tidak dapat dihapus.`);
+    }
+  },
+}));
 procurementRouter.use('/purchase-requisition-lines', createCrudRouter({ modelName: 'proc_purchase_requisition_line', searchFields: ['description'] }));
 procurementRouter.use('/rfqs', createCrudRouter({ modelName: 'proc_rfq' }));
 procurementRouter.use('/supplier-quotations', createCrudRouter({ modelName: 'proc_supplier_quotation', searchFields: ['quotation_reference'] }));
@@ -291,5 +312,35 @@ procurementRouter.use('/goods-receipts', createCrudRouter({
     }
   },
 }));
-procurementRouter.use('/goods-receipt-lines', createCrudRouter({ modelName: 'proc_goods_receipt_line', searchFields: ['description'] }));
+const assertDraftGoodsReceipt = async (req: Request, receiptId: unknown) => {
+  const id = String(receiptId || '').trim();
+  if (!id) throw new ValidationError('goods_receipt_id wajib diisi.');
+  const receipt = await prisma.proc_goods_receipt.findFirst({
+    where: { id, company_id: req.companyId },
+    select: { status: true },
+  });
+  if (!receipt) throw new NotFoundError('GoodsReceipt');
+  if (['POSTED', 'COMPLETED'].includes(String(receipt.status || '').toUpperCase())) {
+    throw new ValidationError('Baris Goods Receipt yang sudah diposting tidak dapat diubah.');
+  }
+};
+
+procurementRouter.use('/goods-receipt-lines', createCrudRouter({
+  modelName: 'proc_goods_receipt_line',
+  searchFields: ['description'],
+  beforeCreate: async (req, data) => {
+    await assertDraftGoodsReceipt(req, data?.goods_receipt_id);
+    return data;
+  },
+  beforeUpdate: async (req, data, existing) => {
+    await assertDraftGoodsReceipt(req, existing?.goods_receipt_id);
+    if (data?.goods_receipt_id && data.goods_receipt_id !== existing?.goods_receipt_id) {
+      await assertDraftGoodsReceipt(req, data.goods_receipt_id);
+    }
+    return data;
+  },
+  beforeDelete: async (req, existing) => {
+    await assertDraftGoodsReceipt(req, existing?.goods_receipt_id);
+  },
+}));
 procurementRouter.use('/three-way-matches', createCrudRouter({ modelName: 'proc_three_way_match', readOnly: true }));

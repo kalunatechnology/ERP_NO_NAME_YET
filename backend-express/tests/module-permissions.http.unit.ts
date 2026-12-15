@@ -84,22 +84,22 @@ async function main() {
   const approve = () => send('/finance/billing-proposals/proposal-a/approve');
   const post = () => send('/finance/project-cost-entries/cost-a/post-to-wip');
   try {
-    // Default Director preview still applies when Admin has not delegated writes.
+    // Director is restricted to read-only preview on Finance even when permissions are delegated.
     assert.equal((await approve()).status, 403);
     grant(true, true);
-    assert.equal((await approve()).status, 200, 'Director full access must approve Billing');
-    assert.equal((await post()).status, 200, 'Director full access must pass Finance-only posting guard');
+    assert.equal((await approve()).status, 403, 'Director remains read-only on Finance mutations');
+    activeRole = RoleCode.FINANCE;
+    assert.equal((await approve()).status, 200, 'Finance full access must approve Billing');
+    assert.equal((await post()).status, 200, 'Finance full access must pass Finance-only posting guard');
     assert.equal(approvals, 1); assert.equal(postings, 1);
 
     grant(true, false);
     assert.equal((await send('/finance/billing-proposals', 'GET')).status, 200);
     assert.equal((await approve()).status, 403, 'Read-only must reject writes');
-    activeRole = RoleCode.FINANCE;
     assert.equal((await post()).status, 403, 'Read-only override must restrict a Finance role too');
 
     grant(false, false);
     assert.equal((await send('/finance/billing-proposals', 'GET')).status, 403);
-    activeRole = RoleCode.DIRECTOR;
     grant(true, true);
     makerId = 'checker-a';
     assert.equal((await approve()).status, 403, 'Full module access must retain Maker–Checker');
@@ -120,6 +120,7 @@ async function main() {
     grant(true, true);
     assert.equal((await send('/finance/billing-proposals/proposal-a/approve', 'POST', { 'X-Company-ID': 'company-b' })).status, 403);
     override = null;
+    activeRole = RoleCode.DIRECTOR;
     assert.equal((await approve()).status, 403, 'Revocation must restore Director preview on the next request');
     assert.equal(approvals, 1); assert.equal(postings, 1, 'Denied requests must never reach mutations');
     activeRole = RoleCode.STAFF;

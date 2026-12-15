@@ -160,7 +160,7 @@ function describeWipPostingReadiness(
  * Data/side effects: Uses Prisma model(s) `fin_period_closing` in the handler path.
  * Errors: Expected failures are forwarded to the global error middleware through `next` or the route's explicit error response.
  */
-financeRouter.post('/period-closings/request', async (req: Request, res: Response, next: NextFunction) => {
+financeRouter.post('/period-closings/request', requireFinanceRole([RoleCode.FINANCE]), async (req: Request, res: Response, next: NextFunction) => {
   try {
     if (!req.companyId) throw new ForbiddenError('Company aktif wajib dipilih.');
     const closingType = String(req.body.closing_type ?? 'MONTHLY').toUpperCase();
@@ -272,7 +272,7 @@ financeRouter.post('/period-closings/:id/execute', requireFinanceRole([RoleCode.
  * Data/side effects: Delegates to the referenced service or performs the operation shown in the handler.
  * Errors: Expected failures are forwarded to the global error middleware through `next` or the route's explicit error response.
  */
-financeRouter.post('/accounts/setup-standard', async (req: Request, res: Response, next: NextFunction) => {
+financeRouter.post('/accounts/setup-standard', requireFinanceRole([RoleCode.FINANCE]), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const map = await FinanceService.ensureStandardCOA(activeCompanyId(req));
     sendSuccess(res, { accounts_created_or_found: map.size, coa: Array.from(map.values()) });
@@ -564,7 +564,7 @@ financeRouter.post(
  * Data/side effects: Delegates to the referenced service or performs the operation shown in the handler.
  * Errors: Expected failures are forwarded to the global error middleware through `next` or the route's explicit error response.
  */
-financeRouter.post('/bank-accounts/:id/import-statement', async (req: Request, res: Response, next: NextFunction) => {
+financeRouter.post('/bank-accounts/:id/import-statement', requireFinanceRole([RoleCode.FINANCE]), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const companyId = activeCompanyId(req);
     await ensureScopedRecord(prisma.fin_bank_account, req.params.id, companyId, 'Bank account');
@@ -1628,6 +1628,15 @@ financeRouter.post(
 financeRouter.post(
   '/fiscal-periods/:id/reopen',
   requireFinanceRole([RoleCode.FINANCE, RoleCode.DIRECTOR]),
+  enforceSoD({
+    getCreatorId: async (req) => {
+      const period = await prisma.fin_fiscal_period.findFirst({
+        where: { id: req.params.id, company_id: req.companyId },
+      });
+      return (period as any)?.closed_by_id ?? (period as any)?.created_by_id ?? null;
+    },
+    action: 'reopen_fiscal_period',
+  }),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const companyId = activeCompanyId(req);
@@ -1730,7 +1739,7 @@ financeRouter.post('/projects/:id/capitalize-wip',
  * Data/side effects: Delegates to the referenced service or performs the operation shown in the handler.
  * Errors: Expected failures are forwarded to the global error middleware through `next` or the route's explicit error response.
  */
-financeRouter.post('/tax-transactions/:id/record-ntpn', async (req: Request, res: Response, next: NextFunction) => {
+financeRouter.post('/tax-transactions/:id/record-ntpn', requireFinanceRole([RoleCode.FINANCE]), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const companyId = activeCompanyId(req);
     await ensureScopedRecord(prisma.fin_tax_transaction, req.params.id, companyId, 'Tax transaction');
@@ -1747,7 +1756,7 @@ financeRouter.post('/tax-transactions/:id/record-ntpn', async (req: Request, res
 
 // =============================================================================
 
-financeRouter.post('/tax-transactions/:id/record-bupot', async (req: Request, res: Response, next: NextFunction) => {
+financeRouter.post('/tax-transactions/:id/record-bupot', requireFinanceRole([RoleCode.FINANCE]), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const companyId = activeCompanyId(req);
     await ensureScopedRecord(prisma.fin_tax_transaction, req.params.id, companyId, 'Tax transaction');
@@ -1817,7 +1826,7 @@ financeRouter.get('/executive-audit-report', async (req: Request, res: Response,
  * Data/side effects: Delegates to the referenced service or performs the operation shown in the handler.
  * Errors: Expected failures are forwarded to the global error middleware through `next` or the route's explicit error response.
  */
-financeRouter.post('/bank-accounts/:id/import-csv', async (req: Request, res: Response, next: NextFunction) => {
+financeRouter.post('/bank-accounts/:id/import-csv', requireFinanceRole([RoleCode.FINANCE]), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { csv_content } = req.body;
     if (!csv_content || typeof csv_content !== 'string') {
