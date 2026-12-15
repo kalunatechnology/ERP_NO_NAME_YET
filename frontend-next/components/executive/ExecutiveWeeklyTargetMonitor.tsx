@@ -39,17 +39,41 @@ export function ExecutiveWeeklyTargetMonitor({ projects, loading = false }: { pr
   const users = useMemo(() => {
     const values = new Map<string, string>();
     records.forEach((record) => {
+      if (selectedProjectId !== "all" && record.projectId !== selectedProjectId) return;
       const key = record.assigneeId || "unassigned";
       values.set(key, record.assigneeName);
     });
     return Array.from(values, ([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
-  }, [records]);
+  }, [records, selectedProjectId]);
 
   const projectOptions = useMemo(() => {
     const values = new Map<string, string>();
-    records.forEach((record) => values.set(record.projectId, record.projectName));
+    records.forEach((record) => {
+      if (selectedUserId !== "all" && (record.assigneeId || "unassigned") !== selectedUserId) return;
+      values.set(record.projectId, record.projectName);
+    });
     return Array.from(values, ([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
-  }, [records]);
+  }, [records, selectedUserId]);
+
+  const handleUserChange = (nextUserId: string) => {
+    setSelectedUserId(nextUserId);
+    if (nextUserId !== "all" && selectedProjectId !== "all") {
+      const stillValid = records.some(
+        (r) => (r.assigneeId || "unassigned") === nextUserId && r.projectId === selectedProjectId,
+      );
+      if (!stillValid) setSelectedProjectId("all");
+    }
+  };
+
+  const handleProjectChange = (nextProjectId: string) => {
+    setSelectedProjectId(nextProjectId);
+    if (nextProjectId !== "all" && selectedUserId !== "all") {
+      const stillValid = records.some(
+        (r) => r.projectId === nextProjectId && (r.assigneeId || "unassigned") === selectedUserId,
+      );
+      if (!stillValid) setSelectedUserId("all");
+    }
+  };
 
   const weekCounts = useMemo(() => {
     const map: Record<number, number> = {};
@@ -146,7 +170,7 @@ export function ExecutiveWeeklyTargetMonitor({ projects, loading = false }: { pr
             <span className="mb-1.5 block">Staf</span>
             <span className="relative block">
             <UserRound size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#65718A]" />
-            <select aria-label="Filter staf" value={selectedUserId} onChange={(event) => setSelectedUserId(event.target.value)} className="h-11 w-full appearance-none rounded-xl border border-[#D5DDEA] bg-white pl-9 pr-9 text-sm font-medium text-[#303744] outline-none focus:border-[#3157C8] focus:ring-2 focus:ring-[#DCEEFF]">
+            <select aria-label="Filter staf" value={selectedUserId} onChange={(event) => handleUserChange(event.target.value)} className="h-11 w-full appearance-none rounded-xl border border-[#D5DDEA] bg-white pl-9 pr-9 text-sm font-medium text-[#303744] outline-none focus:border-[#3157C8] focus:ring-2 focus:ring-[#DCEEFF]">
               <option value="all">Semua User</option>
               {users.map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}
             </select>
@@ -156,7 +180,7 @@ export function ExecutiveWeeklyTargetMonitor({ projects, loading = false }: { pr
           <label className="block min-w-0 text-xs font-semibold text-[#4F5664]">
             <span className="mb-1.5 block">Proyek</span>
             <span className="relative block">
-            <select aria-label="Filter proyek" value={selectedProjectId} onChange={(event) => setSelectedProjectId(event.target.value)} className="h-11 w-full appearance-none rounded-xl border border-[#D5DDEA] bg-white px-3 pr-9 text-sm font-medium text-[#303744] outline-none focus:border-[#3157C8] focus:ring-2 focus:ring-[#DCEEFF]">
+            <select aria-label="Filter proyek" value={selectedProjectId} onChange={(event) => handleProjectChange(event.target.value)} className="h-11 w-full appearance-none rounded-xl border border-[#D5DDEA] bg-white px-3 pr-9 text-sm font-medium text-[#303744] outline-none focus:border-[#3157C8] focus:ring-2 focus:ring-[#DCEEFF]">
               <option value="all">Semua Project</option>
               {projectOptions.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
             </select>

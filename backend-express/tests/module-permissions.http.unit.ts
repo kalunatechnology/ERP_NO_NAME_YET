@@ -37,6 +37,7 @@ async function main() {
     enabled: companyEnabled, allow_read: true, allow_write: companyWrite,
     effective_from: null, effective_until: null,
   });
+  db.iam_company_module_access.findMany = async () => [await db.iam_company_module_access.findUnique()];
   db.iam_user_module_access.findUnique = async () => override;
   db.core_idempotency_key.create = async ({ data }: any) => ({ id: crypto.randomUUID(), ...data });
   db.core_idempotency_key.update = async () => ({});
@@ -84,22 +85,22 @@ async function main() {
   const approve = () => send('/finance/billing-proposals/proposal-a/approve');
   const post = () => send('/finance/project-cost-entries/cost-a/post-to-wip');
   try {
-    // Director is restricted to read-only preview on Finance even when permissions are delegated.
+    // Default Director preview still applies when Admin has not delegated writes.
     assert.equal((await approve()).status, 403);
     grant(true, true);
-    assert.equal((await approve()).status, 403, 'Director remains read-only on Finance mutations');
-    activeRole = RoleCode.FINANCE;
-    assert.equal((await approve()).status, 200, 'Finance full access must approve Billing');
-    assert.equal((await post()).status, 200, 'Finance full access must pass Finance-only posting guard');
+    assert.equal((await approve()).status, 200, 'Director full access must approve Billing');
+    assert.equal((await post()).status, 200, 'Director full access must pass Finance-only posting guard');
     assert.equal(approvals, 1); assert.equal(postings, 1);
 
     grant(true, false);
     assert.equal((await send('/finance/billing-proposals', 'GET')).status, 200);
     assert.equal((await approve()).status, 403, 'Read-only must reject writes');
+    activeRole = RoleCode.FINANCE;
     assert.equal((await post()).status, 403, 'Read-only override must restrict a Finance role too');
 
     grant(false, false);
     assert.equal((await send('/finance/billing-proposals', 'GET')).status, 403);
+    activeRole = RoleCode.DIRECTOR;
     grant(true, true);
     makerId = 'checker-a';
     assert.equal((await approve()).status, 403, 'Full module access must retain Maker–Checker');
@@ -120,7 +121,6 @@ async function main() {
     grant(true, true);
     assert.equal((await send('/finance/billing-proposals/proposal-a/approve', 'POST', { 'X-Company-ID': 'company-b' })).status, 403);
     override = null;
-    activeRole = RoleCode.DIRECTOR;
     assert.equal((await approve()).status, 403, 'Revocation must restore Director preview on the next request');
     assert.equal(approvals, 1); assert.equal(postings, 1, 'Denied requests must never reach mutations');
     activeRole = RoleCode.STAFF;
@@ -154,20 +154,24 @@ async function main() {
     }
     assert.equal(canPerform('finance:operate', 'ROLE-DIRECTOR'), false);
     assert.equal(canPerform('finance:operate', 'ROLE-FINANCE'), true);
-    const projectUser = { id: 'director', roles: [RoleCode.DIRECTOR], active_role_code: RoleCode.DIRECTOR,
+    const projectUser = { id: 'pm-manager', roles: [RoleCode.PROJECT_MANAGER], active_role_code: RoleCode.PROJECT_MANAGER,
       module_access: [{ module_code: 'PROJECTS', allow_read: true, allow_write: true }] };
-    await ProjectsService.assertCanManageProject(projectUser, 'project-a', companyId, {
-      project_project: { findFirst: async ({ where }: any) => { assert.equal(where.company_id, companyId); return { id: 'project-a' }; } },
-    });
+    const managerProjectDb = {
+      project_project: { findFirst: async ({ where }: any) => { assert.equal(where.company_id, companyId); return { id: 'project-a', project_manager_id: 'pm-manager' }; } },
+      project_member: { findFirst: async () => null },
+    };
+    await ProjectsService.assertCanManageProject(projectUser, 'project-a', companyId, managerProjectDb);
     await assert.rejects(() => ProjectsService.assertCanManageProject(projectUser, 'project-b', companyId, {
       project_project: { findFirst: async () => null },
-    }), /akses ke project/i);
-    await ProjectsService.assertCanDelegateProjectAuthority(projectUser, 'project-a', companyId, {
-      project_project: { findFirst: async () => ({ id: 'project-a' }) },
-    });
+      project_member: { findFirst: async () => null },
+    }), /kewenangan pengelolaan pada project|akses ke project/i);
+    await ProjectsService.assertCanDelegateProjectAuthority(projectUser, 'project-a', companyId, managerProjectDb);
     const readOnlyPm = { id: 'pm-a', roles: [RoleCode.PROJECT_MANAGER], active_role_code: RoleCode.PROJECT_MANAGER,
       module_access: [{ module_code: 'PROJECTS', allow_read: true, allow_write: false }] };
-    const pmProjectDb = { project_project: { findFirst: async () => ({ id: 'project-a', created_by_id: 'pm-a' }) } };
+    const pmProjectDb = {
+      project_project: { findFirst: async () => ({ id: 'project-a', created_by_id: 'pm-a' }) },
+      project_member: { findMany: async () => [], findFirst: async () => null },
+    };
     await assert.rejects(() => ProjectsService.assertCanManageProject(readOnlyPm, 'project-a', companyId, pmProjectDb), /Admin/);
     const readOnlyAuthority = await ProjectsService.getProjectAuthority(readOnlyPm, 'project-a', companyId, pmProjectDb);
     assert.equal(readOnlyAuthority.can_manage_project, false);

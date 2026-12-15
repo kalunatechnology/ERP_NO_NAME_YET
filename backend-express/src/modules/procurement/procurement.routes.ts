@@ -15,6 +15,7 @@ import { matchPurchaseOrder } from './three-way-match.service';
 import { postStockMove } from '../inventory/stock-posting.service';
 import { requireModulePermission, requireModuleTier } from '../../middlewares/rbac.middleware';
 import { enforceSoD } from '../../middleware/sod.middleware';
+import { isCompanyModuleEnabled } from '../../utils/module-entitlement';
 
 export const procurementRouter = Router();
 
@@ -215,6 +216,15 @@ procurementRouter.post(
         where: { goods_receipt_id: receipt.id, company_id: companyId },
       });
       if (!grLines.length) throw new ValidationError('Goods Receipt tidak memiliki baris item.');
+
+      const inventoryEnabled = await isCompanyModuleEnabled(companyId, 'INVENTORY', tx);
+      if (!inventoryEnabled) {
+        const updatedReceipt = await tx.proc_goods_receipt.update({
+          where: { id: receipt.id },
+          data: { status: 'POSTED' },
+        });
+        return { receipt: updatedReceipt, stock_move: null, already_posted: false, inventory_skipped: true };
+      }
 
       let destLocationId = String(req.body?.destination_location_id || '').trim() || null;
       if (!destLocationId) {

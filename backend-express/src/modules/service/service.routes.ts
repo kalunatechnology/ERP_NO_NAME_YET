@@ -14,6 +14,7 @@ import { ForbiddenError, NotFoundError, ValidationError } from '../../utils/erro
 import { queueWebhookEvent } from '../crm/crm-outbound-webhook.service';
 import { normalizeServiceCasePriority } from './service.constants';
 import { requireModulePermission, requireModuleTier } from '../../middlewares/rbac.middleware';
+import { isCompanyModuleEnabled } from '../../utils/module-entitlement';
 
 export const serviceRouter = Router();
 
@@ -25,6 +26,18 @@ serviceRouter.post('/cases/:id/check-warranty', async (req: Request, res: Respon
       select: { id: true, tenant_id: true, customer_party_id: true, serial_number_id: true },
     });
     if (!record) throw new NotFoundError('ServiceCase');
+    const [salesEnabled, inventoryEnabled] = await Promise.all([
+      isCompanyModuleEnabled(req.companyId, 'SALES'),
+      isCompanyModuleEnabled(req.companyId, 'INVENTORY'),
+    ]);
+    if (!salesEnabled || !inventoryEnabled) {
+      res.json({
+        service_case_id: record.id,
+        warranty_status: 'WARRANTY_UNAVAILABLE',
+        message: 'Pengecekan garansi otomatis memerlukan modul Sales dan Inventory aktif.',
+      });
+      return;
+    }
     if (!record.serial_number_id) throw new ValidationError('Tiket belum memiliki nomor seri produk.');
     const deliveries = await prisma.$queryRaw<Array<{ delivery_id: string; delivery_date: Date | null; delivery_status: string; customer_party_id: string | null; product_id: string | null }>>`
       SELECT d.id AS delivery_id, d.delivery_date, d.delivery_status, so.customer_party_id, dl.product_id

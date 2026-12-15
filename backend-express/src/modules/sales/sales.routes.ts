@@ -16,6 +16,7 @@ import { isCompanyAdmin, isSuperAdmin, RoleCode } from '../../types/roles';
 import { isUsableModuleAssignment } from '../../utils/module-assignments';
 import { requireModulePermission, requireModuleTier } from '../../middlewares/rbac.middleware';
 import { enforceSoD } from '../../middleware/sod.middleware';
+import { isCompanyModuleEnabled } from '../../utils/module-entitlement';
 
 export const salesRouter = Router();
 
@@ -384,6 +385,10 @@ salesRouter.post('/orders/:id/convert-to-project', async (req: Request, res: Res
   try {
     await assertSalesOwnsModelRecord(req, 'sales_order', String(req.params.id));
     const companyId = activeCompanyId(req);
+    const projectsEnabled = await isCompanyModuleEnabled(companyId, 'PROJECTS');
+    if (!projectsEnabled) {
+      throw new ValidationError('Modul Projects belum diaktifkan untuk company ini.');
+    }
     const result = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM sales_order WHERE id = ${req.params.id} AND company_id = ${companyId} FOR UPDATE`;
       const order = await tx.sales_order.findFirst({ where: { id: req.params.id, company_id: companyId } });
@@ -695,6 +700,8 @@ salesRouter.use('/orders', createSalesCrudRouter({
   },
   afterUpdate: async (_req, order) => {
     if (order.total_amount === undefined) return;
+    const projectsEnabled = await isCompanyModuleEnabled(order.company_id, 'PROJECTS');
+    if (!projectsEnabled) return;
     await prisma.project_project.updateMany({
       where: {
         sales_order_id: order.id,

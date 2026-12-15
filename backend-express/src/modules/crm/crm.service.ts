@@ -7,6 +7,7 @@
  * Dependencies and side effects: See each documented function; database, browser storage, network, and response mutations are called out where present.
  */
 import prisma from '../../config/database';
+import { isCompanyModuleEnabled } from '../../utils/module-entitlement';
 import { ConflictError, NotFoundError, ValidationError } from '../../utils/errors';
 import { RoleCode } from '../../types/roles';
 import type { Prisma } from '@prisma/client';
@@ -798,40 +799,49 @@ export class CRMService {
       let createdOrder: any = null;
       let createdProject: any = null;
       let proformaBilling: any = null;
+      const [salesEnabled, projectsEnabled, financeEnabled] = await Promise.all([
+        isCompanyModuleEnabled(companyId, 'SALES', tx),
+        isCompanyModuleEnabled(companyId, 'PROJECTS', tx),
+        isCompanyModuleEnabled(companyId, 'FINANCE', tx),
+      ]);
 
       if (isSafe) {
-        createdOrder = await tx.sales_order.findFirst({
-          where: { quotation_id: acceptedQuotation.id, company_id: companyId },
-        });
-        if (!createdOrder) {
-          createdOrder = await tx.sales_order.create({
-            data: {
-              id: crypto.randomUUID(),
-              tenant_id: opportunity.tenant_id,
-              company_id: companyId,
-              brand_id: (opportunity as any).brand_id ?? null,
-              created_by_id: user?.id,
-              customer_party_id: customerPartyId,
-              quotation_id: acceptedQuotation.id,
-              currency_id: acceptedQuotation.currency_id,
-              payment_term_id: acceptedQuotation.payment_term_id,
-              order_date: new Date(),
-              subtotal: acceptedQuotation.subtotal,
-              tax_amount: acceptedQuotation.tax_amount,
-              total_amount: dealAmount,
-              status: 'CONFIRMED',
-            },
+        if (salesEnabled) {
+          createdOrder = await tx.sales_order.findFirst({
+            where: { quotation_id: acceptedQuotation.id, company_id: companyId },
+          });
+          if (!createdOrder) {
+            createdOrder = await tx.sales_order.create({
+              data: {
+                id: crypto.randomUUID(),
+                tenant_id: opportunity.tenant_id,
+                company_id: companyId,
+                brand_id: (opportunity as any).brand_id ?? null,
+                created_by_id: user?.id,
+                customer_party_id: customerPartyId,
+                quotation_id: acceptedQuotation.id,
+                currency_id: acceptedQuotation.currency_id,
+                payment_term_id: acceptedQuotation.payment_term_id,
+                order_date: new Date(),
+                subtotal: acceptedQuotation.subtotal,
+                tax_amount: acceptedQuotation.tax_amount,
+                total_amount: dealAmount,
+                status: 'CONFIRMED',
+              },
+            });
+          }
+          await tx.sales_quotation.update({
+            where: { id: acceptedQuotation.id },
+            data: { status: 'CONVERTED' },
           });
         }
-        await tx.sales_quotation.update({
-          where: { id: acceptedQuotation.id },
-          data: { status: 'CONVERTED' },
-        });
 
-        createdProject = await tx.project_project.findFirst({
-          where: { sales_order_id: createdOrder.id, company_id: companyId },
-        });
-      } else {
+        if (projectsEnabled && createdOrder) {
+          createdProject = await tx.project_project.findFirst({
+            where: { sales_order_id: createdOrder.id, company_id: companyId },
+          });
+        }
+      } else if (financeEnabled) {
         const invoiceNumber = `PROFORMA-${opportunity.id.replace(/-/g, '').toUpperCase()}`;
         proformaBilling = await tx.fin_billing_document.findFirst({ where: { invoice_number: invoiceNumber, company_id: companyId } });
         if (!proformaBilling) {

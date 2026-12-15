@@ -96,9 +96,7 @@ export interface MarbotStatus {
 }
 
 function getErpAuthHeaders(): Record<string, string> {
-  const headers: Record<string, string> = {
-    'Authorization': `Bearer ${localStorage.getItem('erp.access') || localStorage.getItem('access_token') || ''}`,
-  };
+  const headers: Record<string, string> = {};
   const companyId = localStorage.getItem('erp.company') || localStorage.getItem('active_company_id');
   if (companyId) headers['X-Company-ID'] = companyId;
   return headers;

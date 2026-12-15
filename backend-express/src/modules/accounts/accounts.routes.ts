@@ -393,13 +393,26 @@ publicAuthRouter.post('/passkey/login-options', sensitiveAuthRateLimiter, async 
           user.id,
         )
       : [];
-    if (!user || !user.is_active || !user.is_superuser || !creds.length) {
-      throw new ForbiddenError('Login passkey tidak tersedia untuk akun ini.');
-    }
-
     const { rpId } = resolveRpIdFromRequest(req.headers.origin, req.headers.host);
     const challenge = base64UrlEncode(crypto.randomBytes(32));
-    const challengeToken = signChallengeJwt({ purpose: 'webauthn_login', userId: user.id, challenge, rpId }, 300);
+    const hasValidPasskey = Boolean(user && user.is_active && user.is_superuser && creds.length > 0);
+    const challengeToken = signChallengeJwt(
+      { purpose: 'webauthn_login', userId: hasValidPasskey ? user!.id : '__UNREGISTERED__', challenge, rpId },
+      300,
+    );
+    const allowCredentials = hasValidPasskey
+      ? creds.map((c) => ({
+          id: c.credential_id,
+          type: 'public-key',
+          transports: Array.isArray(c.transports) ? c.transports : ['internal', 'hybrid'],
+        }))
+      : [
+          {
+            id: base64UrlEncode(crypto.createHmac('sha256', env.JWT_ACCESS_SECRET).update(email).digest()),
+            type: 'public-key',
+            transports: ['internal', 'hybrid'],
+          },
+        ];
 
     res.json({
       success: true,
@@ -409,11 +422,7 @@ publicAuthRouter.post('/passkey/login-options', sensitiveAuthRateLimiter, async 
         rpId,
         timeout: 60000,
         userVerification: 'required',
-        allowCredentials: creds.map((c) => ({
-          id: c.credential_id,
-          type: 'public-key',
-          transports: Array.isArray(c.transports) ? c.transports : ['internal', 'hybrid'],
-        })),
+        allowCredentials,
       },
     });
   } catch (err) {

@@ -211,15 +211,60 @@ export function ExecutiveDailyTaskMonitor({ projects, loading = false }: { proje
 
   const users = useMemo(() => {
     const map = new Map<string, string>();
-    records.forEach((row) => row.ownerId && map.set(row.ownerId, row.ownerName));
+    records.forEach((row) => {
+      if (selectedProjectId !== "all" && row.projectId !== selectedProjectId) return;
+      if (row.ownerId) map.set(row.ownerId, row.ownerName);
+    });
     return Array.from(map, ([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
-  }, [records]);
+  }, [records, selectedProjectId]);
   const projectOptions = useMemo(() => {
     const map = new Map<string, { id: string; name: string }>();
-    records.forEach((row) => map.set(row.projectId, { id: row.projectId, name: row.projectName }));
+    records.forEach((row) => {
+      if (selectedUserId !== "all" && row.ownerId !== selectedUserId) return;
+      map.set(row.projectId, { id: row.projectId, name: row.projectName });
+    });
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
-  }, [records]);
-  const dateOptions = useMemo(() => Array.from(new Set(records.map((row) => row.plannedDate).filter(Boolean))).sort((a, b) => b.localeCompare(a)), [records]);
+  }, [records, selectedUserId]);
+  const dateOptions = useMemo(() => Array.from(new Set(
+    records
+      .filter((row) => (selectedUserId === "all" || row.ownerId === selectedUserId) && (selectedProjectId === "all" || row.projectId === selectedProjectId))
+      .map((row) => row.plannedDate)
+      .filter(Boolean),
+  )).sort((a, b) => b.localeCompare(a)), [records, selectedUserId, selectedProjectId]);
+
+  const handleUserChange = (nextUserId: string) => {
+    setSelectedUserId(nextUserId);
+    const validProject = selectedProjectId === "all"
+      || nextUserId === "all"
+      || records.some((r) => r.ownerId === nextUserId && r.projectId === selectedProjectId);
+    const nextProjectId = validProject ? selectedProjectId : "all";
+    if (!validProject) setSelectedProjectId("all");
+    if (selectedDate !== "all") {
+      const validDate = records.some((r) =>
+        (nextUserId === "all" || r.ownerId === nextUserId)
+        && (nextProjectId === "all" || r.projectId === nextProjectId)
+        && r.plannedDate === selectedDate,
+      );
+      if (!validDate) setSelectedDate("all");
+    }
+  };
+
+  const handleProjectChange = (nextProjectId: string) => {
+    setSelectedProjectId(nextProjectId);
+    const validUser = selectedUserId === "all"
+      || nextProjectId === "all"
+      || records.some((r) => r.projectId === nextProjectId && r.ownerId === selectedUserId);
+    const nextUserId = validUser ? selectedUserId : "all";
+    if (!validUser) setSelectedUserId("all");
+    if (selectedDate !== "all") {
+      const validDate = records.some((r) =>
+        (nextUserId === "all" || r.ownerId === nextUserId)
+        && (nextProjectId === "all" || r.projectId === nextProjectId)
+        && r.plannedDate === selectedDate,
+      );
+      if (!validDate) setSelectedDate("all");
+    }
+  };
 
   const scopedRecords = useMemo(() => {
     const query = search.trim().toLocaleLowerCase("id-ID");
@@ -275,10 +320,10 @@ export function ExecutiveDailyTaskMonitor({ projects, loading = false }: { proje
             <p className="mt-4 text-[14px] leading-6 text-[#17191C] sm:text-[15px]">Monitoring aktivitas harian staf lintas proyek.</p>
           </div>
           <div className="grid min-w-0 grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6">
-            <FilterSelect icon={<UserRound size={23} />} label="Nama Staff" value={selectedUserId} onChange={setSelectedUserId}>
+            <FilterSelect icon={<UserRound size={23} />} label="Nama Staff" value={selectedUserId} onChange={handleUserChange}>
               <option value="all">Semua Staff</option>{users.map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}
             </FilterSelect>
-            <FilterSelect icon={<FileText size={23} />} label="Project" value={selectedProjectId} onChange={setSelectedProjectId}>
+            <FilterSelect icon={<FileText size={23} />} label="Project" value={selectedProjectId} onChange={handleProjectChange}>
               <option value="all">Semua Project</option>{projectOptions.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
             </FilterSelect>
             <FilterSelect icon={<CalendarDays size={23} />} label="Hari / Tanggal" value={selectedDate} onChange={setSelectedDate}>

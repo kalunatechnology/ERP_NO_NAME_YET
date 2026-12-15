@@ -12,6 +12,7 @@ import { createCrudRouter } from '../../utils/crud-factory';
 import { ForbiddenError, NotFoundError, ValidationError } from '../../utils/errors';
 import { issueProductionMaterials } from './material-issue.service';
 import { requireModulePermission } from '../../middlewares/rbac.middleware';
+import { isCompanyModuleEnabled } from '../../utils/module-entitlement';
 
 export const manufacturingRouter = Router();
 
@@ -60,7 +61,19 @@ manufacturingRouter.post('/production-orders/:id/release', async (req: Request, 
  */
 manufacturingRouter.post('/production-orders/:id/issue-materials', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const updated = await issueProductionMaterials(req.params.id, companyId(req), req.user!.id);
+    const cid = companyId(req);
+    const inventoryEnabled = await isCompanyModuleEnabled(cid, 'INVENTORY');
+    if (!inventoryEnabled) {
+      const record = await prisma.mfg_production_order.findFirst({ where: { id: req.params.id, company_id: cid }, select: { id: true } });
+      if (!record) throw new NotFoundError('ProductionOrder');
+      const updated = await prisma.mfg_production_order.update({
+        where: { id: record.id },
+        data: { material_status: 'ISSUED' },
+      });
+      res.json({ ...updated, inventory_skipped: true });
+      return;
+    }
+    const updated = await issueProductionMaterials(req.params.id, cid, req.user!.id);
     res.json(updated);
   } catch (err) {
     next(err);
@@ -102,8 +115,11 @@ manufacturingRouter.post('/work-orders/:id/complete', async (req: Request, res: 
     const record = await prisma.mfg_work_order.findFirst({ where: { id: req.params.id, company_id: companyId(req) } });
     if (!record) throw new NotFoundError('WorkOrder');
     if (record.status !== 'IN_PROGRESS') throw new ValidationError('Work order harus IN_PROGRESS.');
-    const inspections = await prisma.qa_inspection.findMany({ where: { company_id: companyId(req), work_order_id: record.id } });
-    if (!inspections.length || inspections.some(i => i.status !== 'COMPLETED' || i.result !== 'PASS')) throw new ValidationError('Work order memerlukan inspeksi lengkap yang lolos.');
+    const qualityEnabled = await isCompanyModuleEnabled(companyId(req), 'QUALITY');
+    if (qualityEnabled) {
+      const inspections = await prisma.qa_inspection.findMany({ where: { company_id: companyId(req), work_order_id: record.id } });
+      if (!inspections.length || inspections.some(i => i.status !== 'COMPLETED' || i.result !== 'PASS')) throw new ValidationError('Work order memerlukan inspeksi lengkap yang lolos.');
+    }
     if (record.completed_quantity == null || record.planned_quantity == null || !record.completed_quantity.plus(record.rejected_quantity ?? 0).equals(record.planned_quantity)) throw new ValidationError('Kuantitas hasil work order tidak sesuai rencana.');
     const updated = await prisma.mfg_work_order.update({
       where: { id: record.id },

@@ -11,7 +11,6 @@ import { Router, Request, Response, NextFunction } from 'express';
 import prisma from '../../config/database';
 import { createCrudRouter } from '../../utils/crud-factory';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../utils/errors';
-import { requireModuleAccess } from '../../middlewares/entitlement.middleware';
 import { isCompanyAdmin, isSuperAdmin, RoleCode } from '../../types/roles';
 import { requireRole } from '../../middlewares/rbac.middleware';
 import { CRMService } from '../crm/crm.service';
@@ -368,7 +367,7 @@ masterDataRouter.use('/customer-profiles', createCrudRouter({
   writeAccessWhere: ownPartyWriteScope,
 }));
 masterDataRouter.use('/supplier-profiles', createCrudRouter({ modelName: 'master_supplier_profile', ...partyWriteOwnershipHooks, writeAccessWhere: ownPartyWriteScope }));
-masterDataRouter.use('/product-categories', requireModuleAccess('INVENTORY'), createCrudRouter({
+masterDataRouter.use('/product-categories', requireMasterDataWriteRoles(RoleCode.COMPANY_ADMIN, RoleCode.OPERATIONAL_MANAGER, RoleCode.SUPERVISOR, RoleCode.PROJECT_MANAGER, RoleCode.DIRECTOR), createCrudRouter({
   modelName: 'master_product_category', searchFields: ['category_name', 'category_code'],
   beforeCreate: async (req, data) => {
     const code = typeof data.category_code === 'string' ? data.category_code.trim() : '';
@@ -392,7 +391,7 @@ masterDataRouter.use('/product-categories', requireModuleAccess('INVENTORY'), cr
   },
 }));
 masterDataRouter.use('/uoms', requireMasterDataWriteRoles(RoleCode.COMPANY_ADMIN, RoleCode.OPERATIONAL_MANAGER, RoleCode.SUPERVISOR, RoleCode.DIRECTOR), createCrudRouter({ modelName: 'master_uom', searchFields: ['uom_name', 'uom_code'] }));
-masterDataRouter.use('/products', requireModuleAccess('INVENTORY'), createCrudRouter({
+masterDataRouter.use('/products', requireMasterDataWriteRoles(RoleCode.COMPANY_ADMIN, RoleCode.OPERATIONAL_MANAGER, RoleCode.SUPERVISOR, RoleCode.PROJECT_MANAGER, RoleCode.DIRECTOR), createCrudRouter({
   modelName: 'master_product', searchFields: ['product_name', 'product_code'],
   beforeCreate: async (req, data) => {
     const code = typeof data.product_code === 'string' ? data.product_code.trim() : '';
@@ -957,7 +956,7 @@ masterDataRouter.get('/cost-centers', async (req: Request, res: Response, next: 
 masterDataRouter.use('/cost-centers', requireMasterDataWriteRoles(RoleCode.COMPANY_ADMIN, RoleCode.FINANCE, RoleCode.DIRECTOR), createCrudRouter({ modelName: 'master_cost_center', searchFields: ['cost_center_name', 'cost_center_code'] }));
 masterDataRouter.use('/departments', requireMasterDataWriteRoles(RoleCode.COMPANY_ADMIN, RoleCode.DIRECTOR), createCrudRouter({ modelName: 'master_department', searchFields: ['department_name', 'department_code'] }));
 masterDataRouter.use('/employees', requireMasterDataWriteRoles(RoleCode.COMPANY_ADMIN, RoleCode.OPERATIONAL_MANAGER, RoleCode.DIRECTOR), createCrudRouter({ modelName: 'master_employee', searchFields: ['employee_name', 'employee_number', 'email'] }));
-masterDataRouter.use('/warehouses', requireModuleAccess('INVENTORY'), createCrudRouter({
+masterDataRouter.use('/warehouses', requireMasterDataWriteRoles(RoleCode.COMPANY_ADMIN, RoleCode.OPERATIONAL_MANAGER, RoleCode.SUPERVISOR, RoleCode.PROJECT_MANAGER, RoleCode.DIRECTOR), createCrudRouter({
   modelName: 'master_warehouse', searchFields: ['warehouse_name', 'warehouse_code'],
   beforeCreate: async (req, data) => {
     const code = typeof data.warehouse_code === 'string' ? data.warehouse_code.trim() : '';
@@ -976,7 +975,7 @@ masterDataRouter.use('/warehouses', requireModuleAccess('INVENTORY'), createCrud
   },
   beforeDelete: async () => { throw new ConflictError('Gudang tidak dapat dihapus permanen. Ubah statusnya menjadi INACTIVE.'); },
 }));
-masterDataRouter.use('/warehouse-locations', requireModuleAccess('INVENTORY'), createCrudRouter({
+masterDataRouter.use('/warehouse-locations', requireMasterDataWriteRoles(RoleCode.COMPANY_ADMIN, RoleCode.OPERATIONAL_MANAGER, RoleCode.SUPERVISOR, RoleCode.PROJECT_MANAGER, RoleCode.DIRECTOR), createCrudRouter({
   modelName: 'master_warehouse_location', searchFields: ['location_name', 'location_code'],
   beforeCreate: async (req, data) => {
     if (!data.warehouse_id) throw new ValidationError('Gudang wajib dipilih.');

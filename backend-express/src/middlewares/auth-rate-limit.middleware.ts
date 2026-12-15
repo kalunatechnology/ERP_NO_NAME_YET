@@ -31,10 +31,20 @@ const MFA_VERIFY_MAX_FAILURES = 5;
 const MFA_VERIFY_WINDOW_MS = 10 * 60 * 1000; // 10 menit
 const mfaFailureStore = new Map<string, WindowCounter>();
 
+const MAX_STORE_ENTRIES = 10_000;
+
 function pruneExpired(store: Map<string, WindowCounter>, now = Date.now()) {
   if (store.size < 200) return;
   for (const [key, entry] of store.entries()) {
     if (entry.resetAt <= now) store.delete(key);
+  }
+  if (store.size >= MAX_STORE_ENTRIES) {
+    const excess = store.size - MAX_STORE_ENTRIES + 1;
+    let removed = 0;
+    for (const key of store.keys()) {
+      store.delete(key);
+      if (++removed >= excess) break;
+    }
   }
 }
 
@@ -43,7 +53,25 @@ function pruneExpiredLocks(now = Date.now()) {
   for (const [key, entry] of lockedAccounts.entries()) {
     if (entry.unlockAt <= now) lockedAccounts.delete(key);
   }
+  if (lockedAccounts.size >= MAX_STORE_ENTRIES) {
+    const excess = lockedAccounts.size - MAX_STORE_ENTRIES + 1;
+    let removed = 0;
+    for (const key of lockedAccounts.keys()) {
+      lockedAccounts.delete(key);
+      if (++removed >= excess) break;
+    }
+  }
 }
+
+// Periodic background cleanup (single-instance memory hygiene)
+const cleanupTimer = setInterval(() => {
+  const now = Date.now();
+  pruneExpired(ipWindowStore, now);
+  pruneExpired(accountFailureStore, now);
+  pruneExpired(mfaFailureStore, now);
+  pruneExpiredLocks(now);
+}, 5 * 60 * 1000);
+cleanupTimer.unref();
 
 function normalizeIdentifier(raw: unknown): string {
   return String(raw ?? '').trim().toLowerCase();
