@@ -109,6 +109,46 @@ export async function createProjectResource(projectId: string | number, payload:
   return data;
 }
 
+export async function uploadProjectResourceFile(
+  projectId: string | number,
+  payload: { name?: string; description?: string; category?: string; file: File }
+): Promise<ProjectResourceDocument> {
+  const fileDataBase64 = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Gagal membaca file yang dipilih."));
+    reader.readAsDataURL(payload.file);
+  });
+  const { data } = await api.post<ProjectResourceDocument>(`/api/v1/projects/projects/${projectId}/resources`, {
+    name: payload.name?.trim() || payload.file.name,
+    description: payload.description?.trim() || "",
+    category: payload.category || "DOCUMENT",
+    file_name: payload.file.name,
+    mime_type: payload.file.type || "application/octet-stream",
+    file_data_base64: fileDataBase64,
+  });
+  return data;
+}
+
+export async function openProjectResource(url: string, fallbackName = "dokumen"): Promise<void> {
+  if (/^https?:\/\//i.test(url)) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  const response = await api.get(url, { responseType: "blob" });
+  const blobUrl = URL.createObjectURL(response.data);
+  const opened = window.open(blobUrl, "_blank", "noopener,noreferrer");
+  if (!opened) {
+    const anchor = document.createElement("a");
+    anchor.href = blobUrl;
+    anchor.download = fallbackName;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  }
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+}
+
 export async function deleteProjectResource(projectId: string | number, resourceId: string) {
   await api.delete(`/api/v1/projects/projects/${projectId}/resources/${resourceId}`);
 }

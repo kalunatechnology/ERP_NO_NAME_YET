@@ -227,25 +227,25 @@ function PMDashboard({ projects, loading, userId }: { projects: Project[]; loadi
 
   if (loading) return <LoadingDashboard />;
 
-  const total = projects.length;
-  const active = projects.filter(p => ["ACTIVE", "IN_PROGRESS", "PLANNING", "STARTED"].includes((p.status || "").toUpperCase())).length;
-  const completed = projects.filter(p => ["COMPLETED", "CLOSED", "DONE"].includes((p.status || "").toUpperCase())).length;
-  const delayed = projects.filter(p => {
+  const total = pmScopedProjects.length;
+  const active = pmScopedProjects.filter(p => ["ACTIVE", "IN_PROGRESS", "PLANNING", "STARTED"].includes((p.status || "").toUpperCase())).length;
+  const completed = pmScopedProjects.filter(p => ["COMPLETED", "CLOSED", "DONE"].includes((p.status || "").toUpperCase())).length;
+  const delayed = pmScopedProjects.filter(p => {
     const end = normalizeDateKey(p.end_date || p.planned_end_date);
     return end && end < today && !["COMPLETED", "CLOSED", "DONE"].includes((p.status || "").toUpperCase());
   }).length;
   const avgProgress = total > 0
-    ? Math.round(projects.reduce((acc, p) => acc + (p.progress_percentage || p.progress || 0), 0) / total)
+    ? Math.round(pmScopedProjects.reduce((acc, p) => acc + (p.progress_percentage || p.progress || 0), 0) / total)
     : 0;
 
   const { todayCount, doneToday, overdueTasks } = personalDailyTaskSummary(
-    personalDailyTaskRecords(projects, userId), today,
+    personalDailyTaskRecords(pmScopedProjects, userId), today,
   );
 
-  const timelineTasks = buildMainTaskTimeline(projects);
+  const timelineTasks = buildMainTaskTimeline(pmScopedProjects);
 
   // Derive Real Projects & Milestones for PM
-  const projectSummaries: ProjectSummary[] = projects.slice(0, 8).map(p => ({
+  const projectSummaries: ProjectSummary[] = pmScopedProjects.slice(0, 8).map(p => ({
     id: p.id,
     name: p.project_name || p.name || `Proyek #${p.id}`,
     code: p.project_code || p.code,
@@ -254,7 +254,7 @@ function PMDashboard({ projects, loading, userId }: { projects: Project[]; loadi
   }));
 
   const projectMilestones: Record<string, MilestoneItem[]> = {};
-  projects.forEach((p) => {
+  pmScopedProjects.forEach((p) => {
     const ms = p.milestones || [];
     projectMilestones[String(p.id)] = ms.map((m, idx) => ({
       id: m.id || idx + 1,
@@ -278,7 +278,7 @@ function PMDashboard({ projects, loading, userId }: { projects: Project[]; loadi
   ];
 
   // Completion rates are derived directly from the active company projects.
-  const industryRates: RateItem[] = projects.map((p, idx) => ({
+  const industryRates: RateItem[] = pmScopedProjects.map((p, idx) => ({
     id: p.id || idx + 1,
     industry: p.project_name || p.name || `Proyek #${idx + 1}`,
     percentage: Number(p.progress_percentage || p.progress || 0),

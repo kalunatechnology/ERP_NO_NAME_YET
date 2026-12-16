@@ -129,7 +129,7 @@ export function createApp(): Express {
   );
   app.use(compression());
   app.use(express.json({
-    limit: '10mb',
+    limit: '280mb',
     verify: (req, _res, buffer) => {
       // HMAC must be calculated against the original bytes, before JSON parsing
       // or serialization changes whitespace, key order, or Unicode encoding.
@@ -138,7 +138,7 @@ export function createApp(): Express {
       }
     },
   }));
-  app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '280mb' }));
   app.use((req: Request, res: Response, next) => {
     req.requestId = String(req.header('X-Request-ID') || crypto.randomUUID()).slice(0, 128);
     res.setHeader('X-Request-ID', req.requestId);

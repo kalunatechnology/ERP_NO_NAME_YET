@@ -8,6 +8,8 @@
  * Dependencies and side effects: See each documented function; database, browser storage, network, and response mutations are called out where present.
  */
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import { Router, Request, Response, NextFunction } from 'express';
 import prisma from '../../config/database';
 import { HrService } from '../hr/hr.service';
@@ -895,7 +897,7 @@ const enforceProjectBoundary = async (req: Request, _res: Response, next: NextFu
     const isOperationalUser = ([RoleCode.STAFF, RoleCode.SUPERVISOR] as RoleCode[])
       .includes(activeRole as RoleCode) && !req.moduleAccess?.delegated;
     const isAuthorityRead = ['GET', 'HEAD', 'OPTIONS'].includes(req.method)
-      && /\/(authority|supervisor)\/?$|\/resources\/?$/.test(req.path);
+      && /\/(authority|supervisor)\/?$|\/resources(?:\/[^/]+\/download)?\/?$/.test(req.path);
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) || (isOperationalUser && !isAuthorityRead)) {
       // Personal task visibility is served through the staff projection. Full
       // project-detail endpoints are reserved for project managers; assigned
@@ -3022,17 +3024,83 @@ projectsRouter.get('/projects/:id/resources', async (req: Request, res: Response
   }
 });
 
+const PROJECT_RESOURCE_UPLOAD_ROOT = path.resolve(process.cwd(), 'uploads', 'project-resources');
+const PROJECT_RESOURCE_MAX_BYTES = 200 * 1024 * 1024;
+const PROJECT_RESOURCE_ALLOWED_EXT = new Set([
+  '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
+  '.csv', '.txt', '.png', '.jpg', '.jpeg', '.webp', '.zip', '.rar',
+]);
+
+function sanitizeResourceFileName(rawName: string): string {
+  const base = path.basename(rawName || 'file').replace(/[^a-zA-Z0-9._-]/g, '_');
+  return base.slice(0, 120) || 'file';
+}
+
+function projectResourceFileDir(companyId: string, projectId: string): string {
+  return path.join(
+    PROJECT_RESOURCE_UPLOAD_ROOT,
+    companyId.replace(/[^a-zA-Z0-9_-]/g, '_'),
+    projectId.replace(/[^a-zA-Z0-9_-]/g, '_'),
+  );
+}
+
 projectsRouter.post('/projects/:id/resources', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const name = String(req.body?.name ?? '').trim();
-    const url = String(req.body?.url ?? '').trim();
+    const companyId = activeCompanyId(req);
+    const tenantId = activeTenantId(req);
+    const projectId = req.params.id;
+    const rawFileBase64 = typeof req.body?.file_data_base64 === 'string' ? req.body.file_data_base64.trim() : '';
+    const rawFileName = typeof req.body?.file_name === 'string' ? req.body.file_name.trim() : '';
     const description = String(req.body?.description ?? '').trim();
     const category = String(req.body?.category ?? 'DOCUMENT').trim().toUpperCase() || 'DOCUMENT';
+    const inputName = String(req.body?.name ?? '').trim();
+    const name = inputName || rawFileName;
+
     if (!name) throw new ValidationError('Nama resource wajib diisi.');
     if (name.length > 200) throw new ValidationError('Nama resource maksimal 200 karakter.');
     if (!['DOCUMENT', 'CONTRACT', 'DESIGN', 'REPORT', 'OTHER'].includes(category)) {
       throw new ValidationError('Kategori resource tidak valid.');
     }
+
+    if (rawFileBase64) {
+      if (!rawFileName) throw new ValidationError('Nama file upload wajib diisi.');
+      const ext = path.extname(rawFileName).toLowerCase();
+      if (!PROJECT_RESOURCE_ALLOWED_EXT.has(ext)) {
+        throw new ValidationError('Format file tidak didukung. Gunakan PDF, Office, gambar, teks, atau arsip ZIP/RAR.');
+      }
+      const base64Body = rawFileBase64.includes(',') ? rawFileBase64.split(',').pop() || '' : rawFileBase64;
+      const fileBuffer = Buffer.from(base64Body, 'base64');
+      if (!fileBuffer.length) throw new ValidationError('File upload kosong atau tidak valid.');
+      if (fileBuffer.length > PROJECT_RESOURCE_MAX_BYTES) {
+        throw new ValidationError('Ukuran file maksimal 200 MB.');
+      }
+
+      const resourceId = crypto.randomUUID();
+      const safeName = sanitizeResourceFileName(rawFileName);
+      const dir = projectResourceFileDir(companyId, projectId);
+      await fs.promises.mkdir(dir, { recursive: true });
+      const filePath = path.join(dir, `${resourceId}-${safeName}`);
+      await fs.promises.writeFile(filePath, fileBuffer);
+
+      const downloadUrl = `/api/v1/projects/projects/${projectId}/resources/${resourceId}/download`;
+      const resource = await prisma.project_resource_document.create({
+        data: {
+          id: resourceId,
+          tenant_id: tenantId,
+          company_id: companyId,
+          project_id: projectId,
+          name,
+          url: downloadUrl,
+          description: description || `File: ${rawFileName}`,
+          category,
+          created_by_id: activeUserId(req),
+        },
+      });
+      res.status(201).json(resource);
+      return;
+    }
+
+    const url = String(req.body?.url ?? '').trim();
     let parsedUrl: URL;
     try {
       parsedUrl = new URL(url);
@@ -3044,9 +3112,9 @@ projectsRouter.post('/projects/:id/resources', async (req: Request, res: Respons
     }
     const resource = await prisma.project_resource_document.create({
       data: {
-        tenant_id: activeTenantId(req),
-        company_id: activeCompanyId(req),
-        project_id: req.params.id,
+        tenant_id: tenantId,
+        company_id: companyId,
+        project_id: projectId,
         name,
         url: parsedUrl.toString(),
         description,
@@ -3060,17 +3128,58 @@ projectsRouter.post('/projects/:id/resources', async (req: Request, res: Respons
   }
 });
 
+projectsRouter.get('/projects/:id/resources/:resourceId/download', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const companyId = activeCompanyId(req);
+    const tenantId = activeTenantId(req);
+    const projectId = req.params.id;
+    const resourceId = req.params.resourceId;
+
+    const resource = await prisma.project_resource_document.findFirst({
+      where: {
+        id: resourceId,
+        project_id: projectId,
+        tenant_id: tenantId,
+        company_id: companyId,
+      },
+    });
+    if (!resource) throw new NotFoundError('Resource proyek tidak ditemukan.');
+
+    const dir = projectResourceFileDir(companyId, projectId);
+    const files = await fs.promises.readdir(dir).catch(() => [] as string[]);
+    const matched = files.find((entry) => entry.startsWith(`${resourceId}-`));
+    if (!matched) throw new NotFoundError('File resource tidak ditemukan di server.');
+
+    const fullPath = path.join(dir, matched);
+    const originalName = matched.slice(`${resourceId}-`.length) || resource.name;
+    const disposition = req.query.download === '1' ? 'attachment' : 'inline';
+    res.setHeader('Content-Disposition', `${disposition}; filename="${originalName.replace(/"/g, '')}"`);
+    res.sendFile(fullPath);
+  } catch (err) {
+    next(err);
+  }
+});
+
 projectsRouter.delete('/projects/:id/resources/:resourceId', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const companyId = activeCompanyId(req);
+    const projectId = req.params.id;
+    const resourceId = req.params.resourceId;
     const result = await prisma.project_resource_document.deleteMany({
       where: {
-        id: req.params.resourceId,
-        project_id: req.params.id,
+        id: resourceId,
+        project_id: projectId,
         tenant_id: activeTenantId(req),
-        company_id: activeCompanyId(req),
+        company_id: companyId,
       },
     });
     if (!result.count) throw new NotFoundError('Resource proyek tidak ditemukan.');
+    const dir = projectResourceFileDir(companyId, projectId);
+    const files = await fs.promises.readdir(dir).catch(() => [] as string[]);
+    const matched = files.find((entry) => entry.startsWith(`${resourceId}-`));
+    if (matched) {
+      await fs.promises.unlink(path.join(dir, matched)).catch(() => {});
+    }
     res.status(204).end();
   } catch (err) {
     next(err);

@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, ChevronDown, FileText, Search, UserRound, X } from "lucide-react";
+import { CalendarDays, FileText, Search, UserRound, X } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { DailyTask, Project } from "@/lib/api/project.api";
+import { SearchableSelect, type SearchableSelectOption } from "@/components/ui/SearchableSelect";
 import { cn, localDateKey, normalizeDateKey } from "@/lib/utils";
 import { compareTaskOutput, outputReviewLabel } from "@/lib/tasks/output-comparison";
 
@@ -54,25 +55,40 @@ function taskStatus(record: DailyTaskRecord) {
   return { label: "On Progress", className: "bg-[#FFF98B] text-[#292B30]" };
 }
 
-function FilterSelect({ icon, label, value, onChange, children }: {
+function FilterSelect({
+  icon,
+  label,
+  value,
+  onChange,
+  options,
+  allLabel,
+  searchPlaceholder,
+}: {
   icon: React.ReactNode;
   label: string;
   value: string;
   onChange: (value: string) => void;
-  children: React.ReactNode;
+  options: SearchableSelectOption[];
+  allLabel: string;
+  searchPlaceholder: string;
 }) {
   return (
-    <label className="block min-w-0">
+    <div className="block min-w-0">
       <span className="mb-3 flex items-center gap-3 text-[15px] font-bold text-[#64748B] sm:text-[17px]">
         <span className="text-[#2F80ED]">{icon}</span>{label}
       </span>
-      <span className="relative block">
-        <select value={value} onChange={(event) => onChange(event.target.value)} className="h-[42px] w-full appearance-none rounded-[13px] border border-[#3157C8] bg-white px-5 pr-11 text-[13px] font-medium text-[#0876CD] outline-none transition focus:ring-2 focus:ring-[#DCEEFF] sm:text-[14px]">
-          {children}
-        </select>
-        <ChevronDown size={19} strokeWidth={2.2} className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[#3157C8]" />
-      </span>
-    </label>
+      <SearchableSelect
+        value={value === "all" ? "" : value}
+        onChange={(nextValue) => onChange(nextValue || "all")}
+        options={options}
+        placeholder={allLabel}
+        emptyOptionLabel={allLabel}
+        searchPlaceholder={searchPlaceholder}
+        emptyMessage={`Tidak ada ${label.toLowerCase()} yang cocok.`}
+        triggerClassName="h-[42px] rounded-[13px] border border-[#3157C8] bg-white px-4 font-medium text-[#0876CD] shadow-none transition hover:bg-[#F8FBFF] focus:ring-2 focus:ring-[#DCEEFF]"
+        chevronClassName="h-[18px] w-[18px] text-[#3157C8]"
+      />
+    </div>
   );
 }
 
@@ -320,15 +336,37 @@ export function ExecutiveDailyTaskMonitor({ projects, loading = false }: { proje
             <p className="mt-4 text-[14px] leading-6 text-[#17191C] sm:text-[15px]">Monitoring aktivitas harian staf lintas proyek.</p>
           </div>
           <div className="grid min-w-0 grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6">
-            <FilterSelect icon={<UserRound size={23} />} label="Nama Staff" value={selectedUserId} onChange={handleUserChange}>
-              <option value="all">Semua Staff</option>{users.map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}
-            </FilterSelect>
-            <FilterSelect icon={<FileText size={23} />} label="Project" value={selectedProjectId} onChange={handleProjectChange}>
-              <option value="all">Semua Project</option>{projectOptions.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-            </FilterSelect>
-            <FilterSelect icon={<CalendarDays size={23} />} label="Hari / Tanggal" value={selectedDate} onChange={setSelectedDate}>
-              <option value="all">Semua Tanggal</option>{dateOptions.map((date) => <option key={date} value={date}>{formatDate(date)}</option>)}
-            </FilterSelect>
+            <FilterSelect
+              icon={<UserRound size={23} />}
+              label="Nama Staff"
+              value={selectedUserId}
+              onChange={handleUserChange}
+              allLabel="Semua Staff"
+              searchPlaceholder="Cari nama staff..."
+              options={users.map((user) => ({ value: user.id, label: user.name }))}
+            />
+            <FilterSelect
+              icon={<FileText size={23} />}
+              label="Project"
+              value={selectedProjectId}
+              onChange={handleProjectChange}
+              allLabel="Semua Project"
+              searchPlaceholder="Cari nama project..."
+              options={projectOptions.map((project) => ({ value: project.id, label: project.name }))}
+            />
+            <FilterSelect
+              icon={<CalendarDays size={23} />}
+              label="Hari / Tanggal"
+              value={selectedDate}
+              onChange={setSelectedDate}
+              allLabel="Semua Tanggal"
+              searchPlaceholder="Cari tanggal (dd/mm/yyyy)..."
+              options={dateOptions.map((date) => ({
+                value: date,
+                label: formatDate(date),
+                keywords: `${date} ${formatDate(date)}`,
+              }))}
+            />
           </div>
         </div>
 

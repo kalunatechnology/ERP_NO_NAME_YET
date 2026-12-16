@@ -34,7 +34,7 @@ import {
   fetchProjectPartyOptions, fetchProjectParties, updateProjectParties,
   type ProjectParty, type ProjectPartyOption,
   getProjectAuthority, getProjectSupervisor, assignProjectSupervisor, revokeProjectSupervisor,
-  ProjectResourceDocument, fetchProjectResources, createProjectResource, deleteProjectResource
+  ProjectResourceDocument, fetchProjectResources, createProjectResource, uploadProjectResourceFile, openProjectResource, deleteProjectResource
 } from "@/lib/api/project.api";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn, formatDate, formatMoney, localDateKey } from "@/lib/utils";
@@ -417,7 +417,13 @@ export default function ProjectsClient() {
   const [projectResources, setProjectResources] = useState<ProjectResourceDocument[]>([]);
   const [resourceLoading, setResourceLoading] = useState(false);
   const [resourceSaving, setResourceSaving] = useState(false);
+  const [resourceInputMode, setResourceInputMode] = useState<"FILE" | "URL">("FILE");
+  const [resourceUploadFile, setResourceUploadFile] = useState<File | null>(null);
   const [resourceForm, setResourceForm] = useState({ name: "", url: "", description: "", category: "DOCUMENT" });
+  const [resourceSearch, setResourceSearch] = useState("");
+  const [resourceCategoryFilter, setResourceCategoryFilter] = useState<string>("ALL");
+  const [resourcePage, setResourcePage] = useState(1);
+  const [resourcePageSize, setResourcePageSize] = useState(10);
 
   const selectedProject = projects.find(p => String(p.id) === String(selectedId)) || null;
   const automaticTaskResources = useMemo(
@@ -425,7 +431,60 @@ export default function ProjectsClient() {
     [selectedProject, projectResources],
   );
   const totalProjectResourceCount = projectResources.length + automaticTaskResources.length;
-  const displayedProjectResources: DisplayProjectResource[] = [...automaticTaskResources, ...projectResources];
+  const displayedProjectResources = useMemo<DisplayProjectResource[]>(
+    () => [...automaticTaskResources, ...projectResources],
+    [automaticTaskResources, projectResources],
+  );
+  const resourceCategoryCounts = useMemo(() => {
+    const counts: Record<string, number> = {
+      ALL: displayedProjectResources.length,
+      DOCUMENT: 0,
+      CONTRACT: 0,
+      DESIGN: 0,
+      REPORT: 0,
+      OTHER: 0,
+      AUTO_TASK: 0,
+    };
+    displayedProjectResources.forEach((resource) => {
+      if (resource.automatic) {
+        counts.AUTO_TASK += 1;
+      } else {
+        const cat = String(resource.category || "DOCUMENT").toUpperCase();
+        if (cat in counts) counts[cat] += 1;
+        else counts.OTHER += 1;
+      }
+    });
+    return counts;
+  }, [displayedProjectResources]);
+  const filteredProjectResources = useMemo(() => {
+    const query = resourceSearch.trim().toLocaleLowerCase("id-ID");
+    return displayedProjectResources.filter((resource) => {
+      if (resourceCategoryFilter === "AUTO_TASK") {
+        if (!resource.automatic) return false;
+      } else if (resourceCategoryFilter !== "ALL") {
+        if (resource.automatic) return false;
+        const cat = String(resource.category || "DOCUMENT").toUpperCase();
+        if (cat !== resourceCategoryFilter) return false;
+      }
+      if (!query) return true;
+      return [
+        resource.name,
+        resource.description,
+        resource.url,
+        resource.category,
+        resource.sourceLabel,
+        resource.automatic ? "otomatis dari task" : "",
+      ]
+        .filter(Boolean)
+        .some((value) => String(value).toLocaleLowerCase("id-ID").includes(query));
+    });
+  }, [displayedProjectResources, resourceCategoryFilter, resourceSearch]);
+  const resourceTotalPages = Math.max(1, Math.ceil(filteredProjectResources.length / resourcePageSize));
+  const safeResourcePage = Math.min(Math.max(1, resourcePage), resourceTotalPages);
+  const paginatedProjectResources = useMemo(() => {
+    const start = (safeResourcePage - 1) * resourcePageSize;
+    return filteredProjectResources.slice(start, start + resourcePageSize);
+  }, [filteredProjectResources, safeResourcePage, resourcePageSize]);
   const isSourceSynchronizedProject = Boolean(selectedProject && (
     ["CRM", "SALES_ORDER"].includes(String(selectedProject.source_type ?? "").toUpperCase())
     || selectedProject.sales_order_id
@@ -480,6 +539,9 @@ export default function ProjectsClient() {
 
   useEffect(() => {
     let active = true;
+    setResourcePage(1);
+    setResourceSearch("");
+    setResourceCategoryFilter("ALL");
     if (!selectedProjectId) {
       setProjectResources([]);
       setResourceLoading(false);
@@ -583,7 +645,37 @@ export default function ProjectsClient() {
   };
 
   const handleCreateProjectResource = async () => {
-    if (!selectedProject || !resourceForm.name.trim() || !resourceForm.url.trim()) return;
+    if (!selectedProject) return;
+    if (resourceInputMode === "FILE") {
+      if (!resourceUploadFile) {
+        toast.error("Pilih file dokumen terlebih dahulu.");
+        return;
+      }
+      if (resourceUploadFile.size > 200 * 1024 * 1024) {
+        toast.error("Ukuran file maksimal 200 MB.");
+        return;
+      }
+      setResourceSaving(true);
+      try {
+        const resource = await uploadProjectResourceFile(selectedProject.id, {
+          name: resourceForm.name.trim() || resourceUploadFile.name,
+          description: resourceForm.description.trim(),
+          category: resourceForm.category,
+          file: resourceUploadFile,
+        });
+        setProjectResources((items) => [resource, ...items]);
+        setResourceForm({ name: "", url: "", description: "", category: "DOCUMENT" });
+        setResourceUploadFile(null);
+        toast.success("File resource proyek berhasil diunggah.");
+      } catch (error) {
+        toast.error(getApiErrorDetail(error, "Gagal mengunggah file resource proyek."));
+      } finally {
+        setResourceSaving(false);
+      }
+      return;
+    }
+
+    if (!resourceForm.name.trim() || !resourceForm.url.trim()) return;
     setResourceSaving(true);
     try {
       const resource = await createProjectResource(selectedProject.id, {
@@ -3099,9 +3191,38 @@ export default function ProjectsClient() {
 
           {canManageSelectedProject && (
             <div className="rounded-xl border border-text-tertiary bg-gray-50/70 p-4">
-              <div className="mb-3 text-xs font-bold text-text-primary">Tambahkan tautan dokumen</div>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-bold text-text-primary">Tambahkan dokumen atau tautan</div>
+                <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-2xs font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setResourceInputMode("FILE")}
+                    className={cn(
+                      "rounded-md px-3 py-1 transition",
+                      resourceInputMode === "FILE" ? "bg-[#163D64] text-white" : "text-slate-600 hover:text-[#0876CD]"
+                    )}
+                  >
+                    Upload File
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setResourceInputMode("URL")}
+                    className={cn(
+                      "rounded-md px-3 py-1 transition",
+                      resourceInputMode === "URL" ? "bg-[#163D64] text-white" : "text-slate-600 hover:text-[#0876CD]"
+                    )}
+                  >
+                    Tautan URL
+                  </button>
+                </div>
+              </div>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <input className="input text-xs" placeholder="Nama dokumen *" value={resourceForm.name} onChange={(event) => setResourceForm((value) => ({ ...value, name: event.target.value }))} />
+                <input
+                  className="input text-xs"
+                  placeholder={resourceInputMode === "FILE" ? "Nama dokumen (opsional, default nama file)" : "Nama dokumen *"}
+                  value={resourceForm.name}
+                  onChange={(event) => setResourceForm((value) => ({ ...value, name: event.target.value }))}
+                />
                 <select className="input text-xs" value={resourceForm.category} onChange={(event) => setResourceForm((value) => ({ ...value, category: event.target.value }))}>
                   <option value="DOCUMENT">Dokumen</option>
                   <option value="CONTRACT">Kontrak</option>
@@ -3109,13 +3230,112 @@ export default function ProjectsClient() {
                   <option value="REPORT">Laporan</option>
                   <option value="OTHER">Lainnya</option>
                 </select>
-                <input className="input text-xs md:col-span-2" type="url" placeholder="URL dokumen (Drive, SharePoint, atau tautan HTTPS) *" value={resourceForm.url} onChange={(event) => setResourceForm((value) => ({ ...value, url: event.target.value }))} />
+                {resourceInputMode === "FILE" ? (
+                  <label className="md:col-span-2 flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-[#0876CD]/50 bg-white px-4 py-4 text-center transition hover:bg-blue-50/40">
+                    <input
+                      type="file"
+                      className="hidden"
+                      accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.png,.jpg,.jpeg,.webp,.zip,.rar"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0] || null;
+                        setResourceUploadFile(file);
+                        if (file && !resourceForm.name.trim()) {
+                          setResourceForm((prev) => ({ ...prev, name: file.name }));
+                        }
+                      }}
+                    />
+                    <span className="text-xs font-semibold text-[#163D64]">
+                      {resourceUploadFile
+                        ? `${resourceUploadFile.name} (${(resourceUploadFile.size / 1024).toFixed(1)} KB)`
+                        : "Klik untuk memilih file dokumen (PDF, Office, Gambar, ZIP — maks. 200 MB)"}
+                    </span>
+                    <span className="mt-1 text-3xs text-text-secondary">
+                      {resourceUploadFile ? "Klik lagi untuk mengganti file" : "File disimpan aman & hanya dapat diakses anggota proyek ini."}
+                    </span>
+                  </label>
+                ) : (
+                  <input className="input text-xs md:col-span-2" type="url" placeholder="URL dokumen (Drive, SharePoint, atau tautan HTTPS) *" value={resourceForm.url} onChange={(event) => setResourceForm((value) => ({ ...value, url: event.target.value }))} />
+                )}
                 <textarea className="input text-xs md:col-span-2" rows={2} placeholder="Keterangan (opsional)" value={resourceForm.description} onChange={(event) => setResourceForm((value) => ({ ...value, description: event.target.value }))} />
               </div>
               <div className="mt-3 flex justify-end">
-                <button type="button" disabled={resourceSaving || !resourceForm.name.trim() || !resourceForm.url.trim()} onClick={handleCreateProjectResource} className="btn-primary py-2 px-3 text-xs disabled:cursor-not-allowed disabled:opacity-50">
-                  {resourceSaving ? "Menyimpan..." : "Tambahkan Resource"}
+                <button
+                  type="button"
+                  disabled={
+                    resourceSaving ||
+                    (resourceInputMode === "FILE"
+                      ? !resourceUploadFile
+                      : !resourceForm.name.trim() || !resourceForm.url.trim())
+                  }
+                  onClick={handleCreateProjectResource}
+                  className="btn-primary py-2 px-3 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {resourceSaving ? "Menyimpan..." : resourceInputMode === "FILE" ? "Upload File Resource" : "Tambahkan Resource"}
                 </button>
+              </div>
+            </div>
+          )}
+
+          {!resourceLoading && totalProjectResourceCount > 0 && (
+            <div className="flex flex-col gap-3 rounded-xl border border-text-tertiary bg-slate-50/70 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Klasifikasi Resource Proyek">
+                  {[
+                    { id: "ALL", label: "Semua" },
+                    { id: "DOCUMENT", label: "Dokumen" },
+                    { id: "CONTRACT", label: "Kontrak" },
+                    { id: "DESIGN", label: "Desain / Teknis" },
+                    { id: "REPORT", label: "Laporan" },
+                    { id: "OTHER", label: "Lainnya" },
+                    { id: "AUTO_TASK", label: "Otomatis dari Task" },
+                  ].map((tab) => {
+                    const count = resourceCategoryCounts[tab.id] ?? 0;
+                    const isActive = resourceCategoryFilter === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() => {
+                          setResourceCategoryFilter(tab.id);
+                          setResourcePage(1);
+                        }}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-all",
+                          isActive
+                            ? "bg-[#163D64] text-white shadow-xs"
+                            : "border border-slate-200 bg-white text-slate-600 hover:border-[#0876CD]/40 hover:bg-blue-50/60 hover:text-[#0876CD]"
+                        )}
+                      >
+                        <span>{tab.label}</span>
+                        <span
+                          className={cn(
+                            "rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none",
+                            isActive ? "bg-white/20 text-white" : "bg-slate-100 text-slate-500"
+                          )}
+                        >
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <TableSearchBar
+                  query={resourceSearch}
+                  onQueryChange={(val) => {
+                    setResourceSearch(val);
+                    setResourcePage(1);
+                  }}
+                  onSearchSubmit={() => setResourcePage(1)}
+                  onReset={() => {
+                    setResourceSearch("");
+                    setResourcePage(1);
+                  }}
+                  placeholder="Cari nama dokumen, URL, atau keterangan..."
+                  totalItems={displayedProjectResources.length}
+                  filteredCount={filteredProjectResources.length}
+                />
               </div>
             </div>
           )}
@@ -3124,29 +3344,69 @@ export default function ProjectsClient() {
             <div className="py-8 text-center text-xs text-text-secondary">Memuat resource proyek...</div>
           ) : totalProjectResourceCount === 0 ? (
             <div className="rounded-xl border border-dashed border-text-tertiary py-10 text-center text-xs text-text-secondary">Belum ada dokumen atau tautan untuk proyek ini.</div>
+          ) : filteredProjectResources.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-text-tertiary py-10 text-center text-xs text-text-secondary">
+              <p>Tidak ada resource yang cocok dengan klasifikasi atau kata pencarian saat ini.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setResourceCategoryFilter("ALL");
+                  setResourceSearch("");
+                  setResourcePage(1);
+                }}
+                className="mt-2 font-semibold text-[#0876CD] hover:underline"
+              >
+                Reset filter & pencarian
+              </button>
+            </div>
           ) : (
-            <div className="divide-y divide-gray-100 rounded-xl border border-text-tertiary">
-              {displayedProjectResources.map((resource) => (
-                <div key={resource.id} className="flex flex-wrap items-center justify-between gap-3 p-3.5">
-                  <div className="flex min-w-0 items-start gap-3">
-                    <span className="rounded-lg bg-brand-light-green p-2 text-brand-deep-green"><FileText size={16} /></span>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-bold text-text-primary">{resource.name}</span>
-                        {resource.automatic ? (
-                          <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-3xs font-bold uppercase tracking-wide text-blue-700">Otomatis dari task</span>
-                        ) : <CategoryLabel label={resource.category || "DOCUMENT"} />}
+            <div className="overflow-hidden rounded-xl border border-text-tertiary bg-white">
+              <div className="divide-y divide-gray-100">
+                {paginatedProjectResources.map((resource) => (
+                  <div key={resource.id} className="flex flex-wrap items-center justify-between gap-3 p-3.5 transition-colors hover:bg-slate-50/70">
+                    <div className="flex min-w-0 items-start gap-3">
+                      <span className="rounded-lg bg-brand-light-green p-2 text-brand-deep-green"><FileText size={16} /></span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-bold text-text-primary">{resource.name}</span>
+                          {resource.automatic ? (
+                            <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-3xs font-bold uppercase tracking-wide text-blue-700">Otomatis dari task</span>
+                          ) : <CategoryLabel label={resource.category || "DOCUMENT"} />}
+                        </div>
+                        {resource.description && <p className="mt-1 text-2xs text-text-secondary">{resource.description}</p>}
+                        <p className="mt-1 max-w-2xl truncate text-2xs text-text-tertiary">{resource.url}</p>
                       </div>
-                      {resource.description && <p className="mt-1 text-2xs text-text-secondary">{resource.description}</p>}
-                      <p className="mt-1 max-w-2xl truncate text-2xs text-text-tertiary">{resource.url}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          openProjectResource(resource.url, resource.name).catch((error) => {
+                            toast.error(getApiErrorDetail(error, "Gagal membuka resource proyek."));
+                          });
+                        }}
+                        className="btn-outline inline-flex items-center gap-1.5 py-1.5 px-2.5 text-xs"
+                      >
+                        <ExternalLink size={12} /> Buka
+                      </button>
+                      {canManageSelectedProject && !resource.automatic && <button type="button" title="Hapus resource" onClick={() => handleDeleteProjectResource(resource)} className="btn-ghost p-2 text-red-600"><Trash2 size={14} /></button>}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <a href={resource.url} target="_blank" rel="noopener noreferrer" className="btn-outline inline-flex items-center gap-1.5 py-1.5 px-2.5 text-xs"><ExternalLink size={12} /> Buka</a>
-                    {canManageSelectedProject && !resource.automatic && <button type="button" title="Hapus resource" onClick={() => handleDeleteProjectResource(resource)} className="btn-ghost p-2 text-red-600"><Trash2 size={14} /></button>}
-                  </div>
-                </div>
-              ))}
+                ))}
+              </div>
+              <div className="px-4 pb-3">
+                <TablePagination
+                  page={safeResourcePage}
+                  totalPages={resourceTotalPages}
+                  pageSize={resourcePageSize}
+                  totalItems={filteredProjectResources.length}
+                  onPageChange={setResourcePage}
+                  onPageSizeChange={(size) => {
+                    setResourcePageSize(size);
+                    setResourcePage(1);
+                  }}
+                />
+              </div>
             </div>
           )}
         </section>

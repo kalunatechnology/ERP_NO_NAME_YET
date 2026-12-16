@@ -23,6 +23,8 @@ interface SearchableSelectProps {
   emptyMessage?: string;
   disabled?: boolean;
   className?: string;
+  triggerClassName?: string;
+  chevronClassName?: string;
 }
 
 export function SearchableSelect({
@@ -35,6 +37,8 @@ export function SearchableSelect({
   emptyMessage = "Tidak ada pilihan yang cocok.",
   disabled = false,
   className,
+  triggerClassName,
+  chevronClassName,
 }: SearchableSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -284,14 +288,17 @@ export function SearchableSelect({
         ref={triggerRef}
         type="button"
         disabled={disabled}
+        aria-expanded={open}
+        aria-haspopup="listbox"
         onClick={() => !disabled && setOpen((prev) => !prev)}
         className={cn(
           "input flex w-full items-center justify-between gap-2 text-left",
           disabled && "cursor-not-allowed bg-slate-100 opacity-60",
-          open && "border-[#0876CD] ring-2 ring-blue-100"
+          open && "border-[#0876CD] ring-2 ring-blue-100",
+          triggerClassName
         )}
       >
-        <span className={cn("truncate text-xs", !selectedOption && "text-slate-400")}>
+        <span className={cn("truncate text-xs", !selectedOption && !triggerClassName && "text-slate-400", triggerClassName && "text-[13px] sm:text-[14px]")}>
           {selectedOption ? selectedOption.label : placeholder}
         </span>
         <span className="flex shrink-0 items-center gap-1 text-slate-400">
@@ -309,7 +316,7 @@ export function SearchableSelect({
               <X size={12} />
             </span>
           )}
-          <ChevronDown size={14} className={cn("transition-transform", open && "rotate-180")} />
+          <ChevronDown size={14} className={cn("transition-transform", open && "rotate-180", chevronClassName)} />
         </span>
       </button>
 
