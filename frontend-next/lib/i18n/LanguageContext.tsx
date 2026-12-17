@@ -19,6 +19,7 @@ import {
   translatePhrase,
   type Dictionary,
 } from "./dictionaries";
+import { DocumentLanguageRuntime, getLoadedPhrases, translateText } from "./runtime";
 
 export type AppLanguage = Locale;
 
@@ -89,7 +90,11 @@ export function LanguageProvider({
   const dict = useMemo(() => getDictionary(locale), [locale]);
 
   const t = useCallback(
-    (text: string) => translatePhrase(text, locale),
+    (text: string) => {
+      const fromRuntime = translateText(text, locale, getLoadedPhrases());
+      if (fromRuntime !== text) return fromRuntime;
+      return translatePhrase(text, locale);
+    },
     [locale],
   );
 
@@ -110,6 +115,7 @@ export function LanguageProvider({
   return (
     <LanguageContext.Provider value={value}>
       {children}
+      <DocumentLanguageRuntime locale={locale} />
     </LanguageContext.Provider>
   );
 }
