@@ -10,7 +10,8 @@ import "@fontsource-variable/plus-jakarta-sans";
 import "./globals.css";
 
 import { AuthProvider } from "@/contexts/AuthContext";
-import { LanguageProvider } from "@/contexts/LanguageContext";
+import { LanguageProvider } from "@/lib/i18n/LanguageContext";
+import { getServerLocale } from "@/lib/i18n/server";
 import { Toaster } from "react-hot-toast";
 
 export const metadata: Metadata = {
@@ -27,20 +28,22 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const initialLocale = await getServerLocale();
+
   return (
-    <html lang="id" suppressHydrationWarning>
+    <html lang={initialLocale} suppressHydrationWarning>
       <head>
         <link rel="icon" href="/brand/marka-logomark-blue.svg?v=legacy" type="image/svg+xml" />
         <link rel="shortcut icon" href="/brand/marka-logomark-blue.svg?v=legacy" type="image/svg+xml" />
         <link rel="apple-touch-icon" href="/brand/marka-logomark-blue.png?v=legacy" />
       </head>
       <body>
-        <LanguageProvider>
+        <LanguageProvider initialLocale={initialLocale}>
           <AuthProvider>
             {children}
             <Toaster

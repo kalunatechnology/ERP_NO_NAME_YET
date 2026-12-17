@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { useAuth } from "@/contexts/AuthContext";
+import { useLanguage } from "@/lib/i18n/LanguageContext";
 import api from "@/lib/api/axios";
 import { cn } from "@/lib/utils";
 import { RETENTION_POLICY_META, RETENTION_SCHEDULE } from "@/lib/governance/retention-policy";
@@ -33,9 +34,12 @@ interface WebsiteState {
   id: string;
   status: string;
   legal_entity_name: string;
+  legal_entity_address?: string;
   contact_email: string;
+  pic_name?: string;
   tdpse_number: string;
   canonical_domain?: string;
+  server_region?: string;
   updated_at?: string;
 }
 
@@ -91,6 +95,19 @@ interface ConsentRecord {
   created_at: string;
 }
 
+interface LegalDocumentVersion {
+  id: string;
+  doc_type: string;
+  version: string;
+  title: string;
+  summary_of_changes: string;
+  content_hash: string;
+  is_material: boolean;
+  is_active: boolean;
+  effective_at: string;
+  created_at: string;
+}
+
 const WEBSITE_STATUSES = [
   { value: "development", label: "Development" },
   { value: "testing", label: "Testing" },
@@ -104,11 +121,13 @@ const WEBSITE_STATUSES = [
 const DSR_STATUSES = ["OPEN", "IN_PROGRESS", "COMPLETED", "REJECTED"] as const;
 
 export default function GovernanceControlCenterPage() {
-  const { isAdmin, userRole, company, isLoading: authLoading } = useAuth();
-  const isAuthorized = userRole === "super_admin" || isAdmin;
+  const { userRole, company, isLoading: authLoading } = useAuth();
+  const { dict } = useLanguage();
+  const g = dict.governance;
   const isSuperAdmin = userRole === "super_admin";
+  const isAuthorized = isSuperAdmin;
 
-  const [activeTab, setActiveTab] = useState<"readiness" | "dsr" | "ropa" | "retention" | "sso" | "consents">("readiness");
+  const [activeTab, setActiveTab] = useState<"readiness" | "legal_docs" | "dsr" | "ropa" | "retention" | "sso" | "consents">("readiness");
   const [loading, setLoading] = useState(true);
   const [savingState, setSavingState] = useState(false);
 
@@ -116,8 +135,12 @@ export default function GovernanceControlCenterPage() {
   const [formState, setFormState] = useState({
     status: "staging",
     legal_entity_name: "",
+    legal_entity_address: "",
     contact_email: "",
+    pic_name: "",
     tdpse_number: "",
+    canonical_domain: "",
+    server_region: "",
   });
 
   const [dsrList, setDsrList] = useState<DsrItem[]>([]);
@@ -126,6 +149,15 @@ export default function GovernanceControlCenterPage() {
 
   const [ropaRecords, setRopaRecords] = useState<RopaRecord[]>([]);
   const [consents, setConsents] = useState<ConsentRecord[]>([]);
+  const [legalDocs, setLegalDocs] = useState<LegalDocumentVersion[]>([]);
+  const [savingLegalDoc, setSavingLegalDoc] = useState(false);
+  const [legalDocForm, setLegalDocForm] = useState({
+    doc_type: "PRIVACY_POLICY",
+    version: "",
+    title: "",
+    summary_of_changes: "",
+    is_material: false,
+  });
   const [savingSso, setSavingSso] = useState(false);
   const [ssoForm, setSsoForm] = useState({
     company_id: "",
@@ -149,11 +181,12 @@ export default function GovernanceControlCenterPage() {
     if (!isAuthorized) return;
     setLoading(true);
     try {
-      const [readinessRes, dsrRes, ropaRes, consentsRes] = await Promise.all([
+      const [readinessRes, dsrRes, ropaRes, consentsRes, legalDocsRes] = await Promise.all([
         api.get("/api/v1/governance/readiness"),
         api.get("/api/v1/governance/dsr"),
         api.get("/api/v1/governance/ropa"),
         api.get("/api/v1/governance/consents"),
+        api.get("/api/v1/governance/legal-documents"),
       ]);
 
       const rData: ReadinessResponse = readinessRes.data;
@@ -162,8 +195,12 @@ export default function GovernanceControlCenterPage() {
         setFormState({
           status: rData.website_state.status || "staging",
           legal_entity_name: rData.website_state.legal_entity_name || "",
+          legal_entity_address: rData.website_state.legal_entity_address || "",
           contact_email: rData.website_state.contact_email || "",
+          pic_name: rData.website_state.pic_name || "",
           tdpse_number: rData.website_state.tdpse_number || "",
+          canonical_domain: rData.website_state.canonical_domain || "",
+          server_region: rData.website_state.server_region || "",
         });
       }
 
@@ -180,6 +217,7 @@ export default function GovernanceControlCenterPage() {
 
       setRopaRecords(Array.isArray(ropaRes.data?.records) ? ropaRes.data.records : []);
       setConsents(Array.isArray(consentsRes.data?.results) ? consentsRes.data.results : []);
+      setLegalDocs(Array.isArray(legalDocsRes.data?.results) ? legalDocsRes.data.results : []);
 
       if (company) {
         const ssoRes = await getCompanySsoConfig(company).catch(() => null);
@@ -240,6 +278,31 @@ export default function GovernanceControlCenterPage() {
     }
   };
 
+  const handleLegalDocSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!legalDocForm.version.trim() || !legalDocForm.title.trim()) {
+      toast.error("Versi dan judul dokumen legal wajib diisi.");
+      return;
+    }
+    setSavingLegalDoc(true);
+    try {
+      await api.post("/api/v1/governance/legal-documents", {
+        doc_type: legalDocForm.doc_type,
+        version: legalDocForm.version.trim(),
+        title: legalDocForm.title.trim(),
+        summary_of_changes: legalDocForm.summary_of_changes.trim(),
+        is_material: legalDocForm.is_material,
+      });
+      toast.success(`Dokumen ${legalDocForm.doc_type} v${legalDocForm.version.trim()} berhasil diterbitkan.`);
+      setLegalDocForm((prev) => ({ ...prev, version: "", title: "", summary_of_changes: "", is_material: false }));
+      await loadGovernanceData();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Gagal menerbitkan versi dokumen legal.");
+    } finally {
+      setSavingLegalDoc(false);
+    }
+  };
+
   const handleDsrUpdate = async (id: string) => {
     const draft = dsrDrafts[id];
     if (!draft) return;
@@ -262,7 +325,7 @@ export default function GovernanceControlCenterPage() {
     return (
       <div className="p-6 max-w-7xl mx-auto">
         <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-          Memuat Governance &amp; Readiness Control Center...
+          {g.loadingMessage}
         </div>
       </div>
     );
@@ -273,10 +336,8 @@ export default function GovernanceControlCenterPage() {
       <div className="p-6 max-w-3xl mx-auto">
         <div className="rounded-2xl border border-red-200 bg-red-50/60 p-8 text-center space-y-2">
           <Lock className="mx-auto text-red-500" size={28} />
-          <h1 className="text-lg font-bold text-red-900">Akses Terbatas</h1>
-          <p className="text-sm text-red-700">
-            Halaman Governance &amp; Readiness Control Center hanya tersedia untuk Company Admin atau Super Admin.
-          </p>
+          <h1 className="text-lg font-bold text-red-900">{dict.common.restrictedAccess}</h1>
+          <p className="text-sm text-red-700">{g.restrictedMessage}</p>
         </div>
       </div>
     );
@@ -295,10 +356,8 @@ export default function GovernanceControlCenterPage() {
             <ShieldCheck size={22} />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-[#163D64]">Governance &amp; Readiness Control Center</h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Kepatuhan UU PDP, Kesiapan Publikasi (TDPSE &amp; Legal Gate), Antrean DSR 3x24 Jam, ROPA, dan Consent Ledger.
-            </p>
+            <h1 className="text-xl font-bold text-[#163D64]">{g.pageTitle}</h1>
+            <p className="text-xs text-slate-500 mt-0.5">{g.pageSubtitle}</p>
           </div>
         </div>
         <button
@@ -307,52 +366,53 @@ export default function GovernanceControlCenterPage() {
           className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer self-start sm:self-auto"
         >
           <RefreshCw size={14} />
-          Muat Ulang
+          {dict.common.reload}
         </button>
       </div>
 
       {/* Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="rounded-2xl border border-slate-200 bg-white p-4">
-          <div className="text-xs font-medium text-slate-500">Status Website</div>
+          <div className="text-xs font-medium text-slate-500">{g.cardWebsiteStatus}</div>
           <div className="mt-1 text-lg font-bold text-[#163D64] uppercase">
             {readiness?.website_state?.status || "staging"}
           </div>
           <div className="mt-1 text-[11px] text-slate-500">
-            {readiness?.can_publish ? "Siap dipublikasikan" : `${blockers.length} blocker aktif`}
+            {readiness?.can_publish ? g.cardReadyToPublish : `${blockers.length} ${g.cardActiveBlockersSuffix}`}
           </div>
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-4">
-          <div className="text-xs font-medium text-slate-500">Antrean DSR (3x24 Jam)</div>
-          <div className="mt-1 text-lg font-bold text-[#163D64]">{dsrList.length} Tiket</div>
+          <div className="text-xs font-medium text-slate-500">{g.cardDsrQueue}</div>
+          <div className="mt-1 text-lg font-bold text-[#163D64]">{dsrList.length} {g.cardTicketsSuffix}</div>
           <div className={cn("mt-1 text-[11px] font-medium", breachedCount > 0 ? "text-red-600" : "text-emerald-600")}>
-            {breachedCount > 0 ? `${breachedCount} tiket melewati SLA` : "Seluruh SLA aman"}
+            {breachedCount > 0 ? `${breachedCount} ${g.cardSlaBreachedSuffix}` : g.cardSlaSafe}
           </div>
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-4">
-          <div className="text-xs font-medium text-slate-500">ROPA Tercatat</div>
-          <div className="mt-1 text-lg font-bold text-[#163D64]">{ropaRecords.length} Aktivitas</div>
-          <div className="mt-1 text-[11px] text-slate-500">Record of Processing Activities</div>
+          <div className="text-xs font-medium text-slate-500">{g.cardRopa}</div>
+          <div className="mt-1 text-lg font-bold text-[#163D64]">{ropaRecords.length} {g.cardActivitiesSuffix}</div>
+          <div className="mt-1 text-[11px] text-slate-500">{g.cardRopaSubtitle}</div>
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-4">
-          <div className="text-xs font-medium text-slate-500">Consent Ledger</div>
-          <div className="mt-1 text-lg font-bold text-[#163D64]">{consents.length} Catatan</div>
-          <div className="mt-1 text-[11px] text-slate-500">100 entri persetujuan terbaru</div>
+          <div className="text-xs font-medium text-slate-500">{g.cardConsentLedger}</div>
+          <div className="mt-1 text-lg font-bold text-[#163D64]">{consents.length} {g.cardEntriesSuffix}</div>
+          <div className="mt-1 text-[11px] text-slate-500">{g.cardConsentSubtitle}</div>
         </div>
       </div>
 
       {/* Tabs */}
       <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
         {[
-          { id: "readiness", label: "Launch Readiness & Website State", icon: ShieldCheck },
-          { id: "dsr", label: `Antrean DSR (${dsrList.length})`, icon: Clock },
-          { id: "ropa", label: `ROPA (${ropaRecords.length})`, icon: FileText },
-          { id: "retention", label: `Kebijakan Retensi (${RETENTION_SCHEDULE.length})`, icon: Lock },
-          { id: "sso", label: "SSO Enterprise (SAML/OIDC)", icon: Building2 },
-          { id: "consents", label: `Consent Ledger (${consents.length})`, icon: Database },
+          { id: "readiness", label: g.tabReadiness, icon: ShieldCheck },
+          { id: "legal_docs", label: `${g.tabLegalDocs} (${legalDocs.length})`, icon: FileText },
+          { id: "dsr", label: `${g.tabDsr} (${dsrList.length})`, icon: Clock },
+          { id: "ropa", label: `${g.tabRopa} (${ropaRecords.length})`, icon: FileText },
+          { id: "retention", label: `${g.tabRetention} (${RETENTION_SCHEDULE.length})`, icon: Lock },
+          { id: "sso", label: g.tabSso, icon: Building2 },
+          { id: "consents", label: `${g.tabConsents} (${consents.length})`, icon: Database },
         ].map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -381,7 +441,7 @@ export default function GovernanceControlCenterPage() {
           {/* Launch Gate Checklist */}
           <div className="lg:col-span-6 rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-[#163D64]">Launch Gate Checklist</h2>
+              <h2 className="text-base font-bold text-[#163D64]">{g.checklistTitle}</h2>
               <span
                 className={cn(
                   "rounded-full px-3 py-1 text-[11px] font-bold",
@@ -390,7 +450,7 @@ export default function GovernanceControlCenterPage() {
                     : "bg-amber-100 text-amber-800",
                 )}
               >
-                {readiness?.can_publish ? "Siap Publish" : "Belum Siap Publish"}
+                {readiness?.can_publish ? g.badgeReady : g.badgeNotReady}
               </span>
             </div>
 
@@ -398,10 +458,8 @@ export default function GovernanceControlCenterPage() {
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 flex items-start gap-2.5">
                 <AlertTriangle size={16} className="shrink-0 mt-0.5 text-amber-600" />
                 <div>
-                  <div className="font-bold">Blocker Publikasi Aktif ({blockers.length})</div>
-                  <p className="mt-0.5 text-amber-800">
-                    Status tidak dapat diubah ke <span className="font-semibold">published</span> sebelum seluruh item blocker wajib di bawah ini terpenuhi.
-                  </p>
+                  <div className="font-bold">{g.blockerBannerTitle} ({blockers.length})</div>
+                  <p className="mt-0.5 text-amber-800">{g.blockerBannerBody}</p>
                 </div>
               </div>
             )}
@@ -429,7 +487,7 @@ export default function GovernanceControlCenterPage() {
                       <span className="text-xs font-bold text-slate-900">{item.label}</span>
                       {item.blocker && (
                         <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700">
-                          BLOCKER WAJIB
+                          {g.mandatoryBlockerBadge}
                         </span>
                       )}
                     </div>
@@ -443,12 +501,8 @@ export default function GovernanceControlCenterPage() {
           {/* Website State Form */}
           <div className="lg:col-span-6 rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
             <div>
-              <h2 className="text-base font-bold text-[#163D64]">Pengaturan Website State &amp; TDPSE</h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {isSuperAdmin
-                  ? "Perbarui identitas badan hukum, kontak DPO, nomor TDPSE, dan status publikasi portal."
-                  : "Hanya Super Admin yang dapat menyimpan perubahan ke endpoint website-state."}
-              </p>
+              <h2 className="text-base font-bold text-[#163D64]">{g.formTitle}</h2>
+              <p className="text-xs text-slate-500 mt-0.5">{g.formSubtitle}</p>
             </div>
 
             <form onSubmit={handleWebsiteStateSubmit} className="space-y-4">
@@ -486,15 +540,40 @@ export default function GovernanceControlCenterPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Email Kontak Resmi / DPO</label>
-                <input
-                  type="email"
-                  value={formState.contact_email}
-                  onChange={(e) => setFormState((prev) => ({ ...prev, contact_email: e.target.value }))}
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Alamat Badan Hukum</label>
+                <textarea
+                  rows={2}
+                  value={formState.legal_entity_address}
+                  onChange={(e) => setFormState((prev) => ({ ...prev, legal_entity_address: e.target.value }))}
                   disabled={!isSuperAdmin || savingState}
-                  placeholder="privacy@arsalynk.com"
-                  className="w-full h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs text-slate-800 focus:outline-none focus:border-[#0876CD]"
+                  placeholder="Alamat lengkap kantor/domisili badan usaha sesuai OSS"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-[#0876CD]"
                 />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Email Kontak Resmi / DPO</label>
+                  <input
+                    type="email"
+                    value={formState.contact_email}
+                    onChange={(e) => setFormState((prev) => ({ ...prev, contact_email: e.target.value }))}
+                    disabled={!isSuperAdmin || savingState}
+                    placeholder="privacy@arsalynk.com"
+                    className="w-full h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs text-slate-800 focus:outline-none focus:border-[#0876CD]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Nama PIC / DPO</label>
+                  <input
+                    type="text"
+                    value={formState.pic_name}
+                    onChange={(e) => setFormState((prev) => ({ ...prev, pic_name: e.target.value }))}
+                    disabled={!isSuperAdmin || savingState}
+                    placeholder="Data Protection Officer"
+                    className="w-full h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs text-slate-800 focus:outline-none focus:border-[#0876CD]"
+                  />
+                </div>
               </div>
 
               <div>
@@ -507,6 +586,31 @@ export default function GovernanceControlCenterPage() {
                   placeholder="Contoh: 001234.01/DJAI.PSE/11/2026"
                   className="w-full h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs text-slate-800 focus:outline-none focus:border-[#0876CD]"
                 />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Domain Kanonik (OSS)</label>
+                  <input
+                    type="url"
+                    value={formState.canonical_domain}
+                    onChange={(e) => setFormState((prev) => ({ ...prev, canonical_domain: e.target.value }))}
+                    disabled={!isSuperAdmin || savingState}
+                    placeholder="https://marka.arsalynk.com"
+                    className="w-full h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs text-slate-800 focus:outline-none focus:border-[#0876CD]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Region Server / Hosting</label>
+                  <input
+                    type="text"
+                    value={formState.server_region}
+                    onChange={(e) => setFormState((prev) => ({ ...prev, server_region: e.target.value }))}
+                    disabled={!isSuperAdmin || savingState}
+                    placeholder="Indonesia / Asia-Pacific"
+                    className="w-full h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs text-slate-800 focus:outline-none focus:border-[#0876CD]"
+                  />
+                </div>
               </div>
 
               <button
@@ -932,6 +1036,138 @@ export default function GovernanceControlCenterPage() {
               </div>
             </form>
           )}
+        </div>
+      )}
+
+      {/* Tab: Dokumen Legal (Khusus Super Admin) */}
+      {activeTab === "legal_docs" && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+            <div>
+              <h2 className="text-base font-bold text-[#163D64]">Terbitkan Versi Dokumen Legal</h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Terbitkan versi baru Kebijakan Privasi, Syarat &amp; Ketentuan, atau Kebijakan Cookie. Centang perubahan material untuk mewajibkan re-consent pengguna.
+              </p>
+            </div>
+            <form onSubmit={handleLegalDocSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Jenis Dokumen</label>
+                <select
+                  value={legalDocForm.doc_type}
+                  onChange={(e) => setLegalDocForm((prev) => ({ ...prev, doc_type: e.target.value }))}
+                  disabled={savingLegalDoc}
+                  className="w-full h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs text-slate-800 focus:outline-none focus:border-[#0876CD]"
+                >
+                  <option value="PRIVACY_POLICY">PRIVACY_POLICY (Kebijakan Privasi)</option>
+                  <option value="TERMS">TERMS (Syarat &amp; Ketentuan)</option>
+                  <option value="COOKIE_POLICY">COOKIE_POLICY (Kebijakan Cookie)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Versi Dokumen</label>
+                <input
+                  type="text"
+                  value={legalDocForm.version}
+                  onChange={(e) => setLegalDocForm((prev) => ({ ...prev, version: e.target.value }))}
+                  disabled={savingLegalDoc}
+                  placeholder="Contoh: 1.1 atau 2.0"
+                  className="w-full h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs text-slate-800 focus:outline-none focus:border-[#0876CD]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Judul Dokumen</label>
+                <input
+                  type="text"
+                  value={legalDocForm.title}
+                  onChange={(e) => setLegalDocForm((prev) => ({ ...prev, title: e.target.value }))}
+                  disabled={savingLegalDoc}
+                  placeholder="Kebijakan Privasi MarkaSuite v2.0"
+                  className="w-full h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs text-slate-800 focus:outline-none focus:border-[#0876CD]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Ringkasan Perubahan</label>
+                <textarea
+                  rows={3}
+                  value={legalDocForm.summary_of_changes}
+                  onChange={(e) => setLegalDocForm((prev) => ({ ...prev, summary_of_changes: e.target.value }))}
+                  disabled={savingLegalDoc}
+                  placeholder="Jelaskan perubahan utama yang berlaku pada versi ini..."
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-[#0876CD]"
+                />
+              </div>
+              <label className="flex items-start gap-2.5 cursor-pointer rounded-xl border border-amber-200 bg-amber-50/60 p-3 text-xs">
+                <input
+                  type="checkbox"
+                  checked={legalDocForm.is_material}
+                  onChange={(e) => setLegalDocForm((prev) => ({ ...prev, is_material: e.target.checked }))}
+                  disabled={savingLegalDoc}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#0876CD]"
+                />
+                <span className="text-amber-900">
+                  <span className="font-bold block">Perubahan Material (Wajib Re-Consent)</span>
+                  <span className="text-[11px] text-amber-800">
+                    Seluruh pengguna akan diminta menyetujui ulang dokumen ini saat login berikutnya.
+                  </span>
+                </span>
+              </label>
+              <button
+                type="submit"
+                disabled={savingLegalDoc}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0876CD] hover:bg-[#163D64] px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
+              >
+                <Save size={14} />
+                {savingLegalDoc ? "Menerbitkan..." : "Terbitkan Versi Dokumen"}
+              </button>
+            </form>
+          </div>
+
+          <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white overflow-hidden">
+            <div className="p-5 border-b border-slate-200">
+              <h2 className="text-base font-bold text-[#163D64]">Riwayat &amp; Versi Aktif Dokumen Legal</h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Daftar seluruh versi dokumen legal yang tersimpan di sistem beserta hash SHA-256.
+              </p>
+            </div>
+            {legalDocs.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">Belum ada dokumen legal tercatat.</div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {legalDocs.map((doc) => (
+                  <div key={doc.id} className="p-4 flex flex-col gap-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono font-bold text-[#163D64]">{doc.doc_type}</span>
+                        <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
+                          v{doc.version}
+                        </span>
+                        {doc.is_active && (
+                          <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                            AKTIF
+                          </span>
+                        )}
+                        {doc.is_material && (
+                          <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
+                            MATERIAL (RE-CONSENT)
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[11px] text-slate-400">
+                        {new Date(doc.effective_at).toLocaleString("id-ID")}
+                      </span>
+                    </div>
+                    <div className="font-semibold text-slate-800">{doc.title}</div>
+                    {doc.summary_of_changes && (
+                      <p className="text-[11px] text-slate-600">{doc.summary_of_changes}</p>
+                    )}
+                    <div className="font-mono text-[10px] text-slate-400">
+                      Hash: {doc.content_hash || "-"}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 

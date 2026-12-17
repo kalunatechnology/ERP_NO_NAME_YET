@@ -55,7 +55,7 @@ export function Topbar({ onMenuToggle, onDesktopSidebarToggle, sidebarHidden = f
   const pathname = usePathname();
   const router = useRouter();
   const { user, userRole, logout, company, setCompany, companies, setActiveRole } = useAuth();
-  const { language, setLanguage } = useLanguage();
+  const { language, setLanguage, dict } = useLanguage();
   const crumbs = buildBreadcrumb(pathname);
   const canOpenReporting = canAccessRoute({
     pathname: "/reporting",
@@ -216,7 +216,7 @@ export function Topbar({ onMenuToggle, onDesktopSidebarToggle, sidebarHidden = f
                 title={`Company context: ${activeCompanyName}`}
               >
                 <Building2 size={13} className="text-[#163D64] flex-shrink-0" />
-                <span className="text-[#64748B] font-medium hidden lg:inline">Company:</span>
+                <span className="text-[#64748B] font-medium hidden lg:inline">{dict.topbar.selectCompany}:</span>
                 <strong className="text-[#163D64] font-semibold truncate max-w-[110px] md:max-w-[140px] xl:max-w-[190px]">{activeCompanyName}</strong>
                 <span className="hidden xl:inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#E7F2FF] text-[#163D64]">Admin Pick</span>
                 <ChevronDown size={12} className="text-[#64748B] flex-shrink-0" />
@@ -265,7 +265,7 @@ export function Topbar({ onMenuToggle, onDesktopSidebarToggle, sidebarHidden = f
             /* Non-admin dynamically bound to their company */
             <div className="hidden md:flex items-center gap-1.5 h-9 px-3 rounded-full bg-[#E7F2FF]/60 border border-[#BAE6FD]/40 text-xs" title={`Akun Anda terikat resmi ke ${activeCompanyName}`}>
               <Building2 size={13} className="text-[#163D64] flex-shrink-0" />
-              <span className="text-[#64748B] font-medium hidden lg:inline">Company:</span>
+              <span className="text-[#64748B] font-medium hidden lg:inline">{dict.topbar.selectCompany}:</span>
               <strong className="text-[#163D64] font-semibold truncate max-w-[130px] xl:max-w-[180px]">{activeCompanyName}</strong>
               <Lock size={11} className="text-[#163D64] flex-shrink-0" />
             </div>
@@ -277,7 +277,7 @@ export function Topbar({ onMenuToggle, onDesktopSidebarToggle, sidebarHidden = f
           className="hidden sm:inline-flex h-9 flex-shrink-0 items-center gap-1 rounded-full border border-[#E2E8F0] bg-white p-1 shadow-2xs"
           data-no-translate
           role="group"
-          aria-label="Pilih bahasa / Select language"
+          aria-label={dict.common.selectLanguageAria}
         >
           <span
             className="inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full text-[#163D64]"

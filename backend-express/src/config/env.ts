@@ -59,6 +59,10 @@ const envSchema = z.object({
     .string()
     .default('false')
     .transform((v) => v.toLowerCase() === 'true'),
+  COOKIE_SECURE: z
+    .string()
+    .default('false')
+    .transform((v) => v.toLowerCase() === 'true'),
 
   CHATBOT_SERVICE_URL: z.string().optional(),
   CHATBOT_CONTROL_PLANE_SECRET: z.string().optional(),

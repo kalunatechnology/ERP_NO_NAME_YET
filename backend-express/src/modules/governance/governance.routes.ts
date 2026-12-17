@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { NextFunction, Request, Response, Router } from 'express';
 import prisma from '../../config/database';
-import { requireCompanyAdmin, requireSuperAdminForWrite } from '../../middlewares/rbac.middleware';
+import { requireSuperuser } from '../../middlewares/rbac.middleware';
 import { ForbiddenError, NotFoundError, ValidationError } from '../../utils/errors';
 
 import { sensitiveAuthRateLimiter } from '../../middlewares/auth-rate-limit.middleware';
@@ -130,6 +130,14 @@ export interface LaunchGateCheck {
   detail: string;
 }
 
+export function isValidTdpseNumber(value: string): boolean {
+  const normalized = value.trim();
+  if (normalized.length < 6 || normalized.length > 64) return false;
+  if (!/^[A-Za-z0-9./-]+$/.test(normalized)) return false;
+  const digitCount = (normalized.match(/\d/g) || []).length;
+  return digitCount >= 4;
+}
+
 export async function evaluateLaunchReadiness() {
   await ensureGovernanceTables();
   const [stateRows, activeDocs] = await Promise.all([
@@ -169,9 +177,11 @@ export async function evaluateLaunchReadiness() {
     {
       key: 'tdpse',
       label: 'Nomor Tanda Daftar PSE (TDPSE / Komdigi)',
-      passed: Boolean(String(state.tdpse_number || '').trim()),
+      passed: isValidTdpseNumber(String(state.tdpse_number || '')),
       blocker: true,
-      detail: 'Wajib diisi sebelum status website diubah ke published (PP 71/2019 & Permenkominfo 5/2020).',
+      detail: String(state.tdpse_number || '').trim() && !isValidTdpseNumber(String(state.tdpse_number || ''))
+        ? 'Format Nomor TDPSE tidak valid (minimal 6 karakter, minimal 4 angka, contoh: 001234.01/DJAI.PSE/11/2026).'
+        : 'Wajib diisi sebelum status website diubah ke published (PP 71/2019 & Permenkominfo 5/2020).',
     },
     {
       key: 'privacy_policy',
@@ -435,9 +445,12 @@ publicGovernanceRouter.get('/public/status', async (_req: Request, res: Response
       success: true,
       website_status: readiness.website_state.status,
       legal_entity_name: readiness.website_state.legal_entity_name,
+      legal_entity_address: readiness.website_state.legal_entity_address || '',
       contact_email: readiness.website_state.contact_email,
+      pic_name: readiness.website_state.pic_name || '',
       tdpse_number: readiness.website_state.tdpse_number,
       canonical_domain: readiness.website_state.canonical_domain,
+      server_region: readiness.website_state.server_region || '',
       active_documents: readiness.active_documents,
     });
   } catch (err) {
@@ -518,8 +531,8 @@ publicGovernanceRouter.post('/public/dsr', sensitiveAuthRateLimiter, async (req:
   }
 });
 
-// --- ADMIN GOVERNANCE ENDPOINTS ---
-governanceRouter.get('/readiness', requireCompanyAdmin, async (_req: Request, res: Response, next: NextFunction) => {
+// --- SUPER ADMIN GOVERNANCE & LEGAL ENDPOINTS ---
+governanceRouter.get('/readiness', requireSuperuser, async (_req: Request, res: Response, next: NextFunction) => {
   try {
     res.json({ success: true, ...(await evaluateLaunchReadiness()) });
   } catch (err) {
@@ -527,7 +540,7 @@ governanceRouter.get('/readiness', requireCompanyAdmin, async (_req: Request, re
   }
 });
 
-governanceRouter.put('/website-state', requireSuperAdminForWrite, async (req: Request, res: Response, next: NextFunction) => {
+governanceRouter.put('/website-state', requireSuperuser, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const readiness = await evaluateLaunchReadiness();
     const nextStatus = String(req.body.status || readiness.website_state.status).trim().toLowerCase();
@@ -535,42 +548,140 @@ governanceRouter.put('/website-state', requireSuperAdminForWrite, async (req: Re
       throw new ValidationError(`Status website tidak valid: ${nextStatus}`);
     }
     const nextEntityName = req.body.legal_entity_name !== undefined ? String(req.body.legal_entity_name).trim() : readiness.website_state.legal_entity_name;
+    const nextEntityAddress = req.body.legal_entity_address !== undefined ? String(req.body.legal_entity_address).trim() : (readiness.website_state.legal_entity_address || '');
     const nextContactEmail = req.body.contact_email !== undefined ? String(req.body.contact_email).trim() : readiness.website_state.contact_email;
+    const nextPicName = req.body.pic_name !== undefined ? String(req.body.pic_name).trim() : (readiness.website_state.pic_name || '');
     const nextTdpse = req.body.tdpse_number !== undefined ? String(req.body.tdpse_number).trim() : readiness.website_state.tdpse_number;
+    const nextCanonicalDomain = req.body.canonical_domain !== undefined ? String(req.body.canonical_domain).trim() : (readiness.website_state.canonical_domain || '');
+    const nextServerRegion = req.body.server_region !== undefined ? String(req.body.server_region).trim() : (readiness.website_state.server_region || '');
 
+    if (nextTdpse && !isValidTdpseNumber(nextTdpse)) {
+      throw new ValidationError('Format Nomor TDPSE tidak valid. Gunakan minimal 6 karakter dan minimal 4 angka (contoh: 001234.01/DJAI.PSE/11/2026).');
+    }
+
+    // Simpan profil identitas terlebih dahulu tanpa mengubah status ke published
     await prisma.$executeRawUnsafe(
       `UPDATE "gov_website_state"
-       SET "status" = $1, "legal_entity_name" = $2, "contact_email" = $3, "tdpse_number" = $4, "updated_by_id" = $5, "updated_at" = NOW()
-       WHERE "id" = $6`,
-      nextStatus === 'published' && (!nextEntityName || !nextContactEmail || !nextTdpse) ? readiness.website_state.status : nextStatus,
+       SET "legal_entity_name" = $1,
+           "legal_entity_address" = $2,
+           "contact_email" = $3,
+           "pic_name" = $4,
+           "tdpse_number" = $5,
+           "canonical_domain" = $6,
+           "server_region" = $7,
+           "updated_by_id" = $8,
+           "updated_at" = NOW()
+       WHERE "id" = $9`,
       nextEntityName,
+      nextEntityAddress,
       nextContactEmail,
+      nextPicName,
       nextTdpse,
+      nextCanonicalDomain,
+      nextServerRegion,
       req.user?.id ?? null,
       readiness.website_state.id,
     );
 
-    const updatedReadiness = await evaluateLaunchReadiness();
-    if (nextStatus === 'published' && !updatedReadiness.can_publish) {
+    const postProfileReadiness = await evaluateLaunchReadiness();
+    if (nextStatus === 'published' && !postProfileReadiness.can_publish) {
       res.status(422).json({
         success: false,
         error_code: 'LAUNCH_GATE_BLOCKED',
         message: 'Website belum dapat dipublikasikan (published) karena masih ada syarat wajib yang belum terpenuhi.',
-        blockers: updatedReadiness.blockers,
+        blockers: postProfileReadiness.blockers,
       });
       return;
     }
+
+    if (nextStatus !== postProfileReadiness.website_state.status) {
+      await prisma.$executeRawUnsafe(
+        `UPDATE "gov_website_state"
+         SET "status" = $1, "updated_by_id" = $2, "updated_at" = NOW()
+         WHERE "id" = $3`,
+        nextStatus,
+        req.user?.id ?? null,
+        readiness.website_state.id,
+      );
+    }
+
+    const updatedReadiness = await evaluateLaunchReadiness();
     res.json({ success: true, ...updatedReadiness });
   } catch (err) {
     next(err);
   }
 });
 
-governanceRouter.get('/ropa', requireCompanyAdmin, (_req: Request, res: Response) => {
+governanceRouter.get('/legal-documents', requireSuperuser, async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    await ensureGovernanceTables();
+    const rows = await prisma.$queryRawUnsafe<Array<any>>(
+      `SELECT * FROM "gov_legal_document_version" ORDER BY "doc_type" ASC, "effective_at" DESC, "created_at" DESC`,
+    );
+    res.json({ success: true, results: rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+governanceRouter.post('/legal-documents', requireSuperuser, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    await ensureGovernanceTables();
+    const docType = String(req.body.doc_type || '').trim().toUpperCase();
+    const version = String(req.body.version || '').trim();
+    const title = String(req.body.title || '').trim();
+    const summaryOfChanges = String(req.body.summary_of_changes || '').trim();
+    const isMaterial = Boolean(req.body.is_material);
+    const allowedDocTypes = ['PRIVACY_POLICY', 'TERMS', 'COOKIE_POLICY'];
+    if (!allowedDocTypes.includes(docType)) {
+      throw new ValidationError(`Jenis dokumen legal tidak valid. Pilih salah satu: ${allowedDocTypes.join(', ')}.`);
+    }
+    if (!version || version.length > 32 || !title) {
+      throw new ValidationError('Versi dan judul dokumen legal wajib diisi.');
+    }
+    const id = crypto.randomUUID();
+    const hash = crypto
+      .createHash('sha256')
+      .update(`${docType}:${version}:${title}:${summaryOfChanges}`)
+      .digest('hex')
+      .slice(0, 16);
+
+    await prisma.$executeRawUnsafe(
+      `UPDATE "gov_legal_document_version" SET "is_active" = false WHERE "doc_type" = $1`,
+      docType,
+    );
+    await prisma.$executeRawUnsafe(
+      `INSERT INTO "gov_legal_document_version" ("id", "doc_type", "version", "title", "summary_of_changes", "content_hash", "is_material", "is_active", "effective_at")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, true, NOW())
+       ON CONFLICT ("doc_type", "version")
+       DO UPDATE SET "title" = EXCLUDED."title", "summary_of_changes" = EXCLUDED."summary_of_changes", "content_hash" = EXCLUDED."content_hash", "is_material" = EXCLUDED."is_material", "is_active" = true, "effective_at" = NOW()`,
+      id,
+      docType,
+      version,
+      title,
+      summaryOfChanges,
+      hash,
+      isMaterial,
+    );
+    materialDocsCache = null;
+    res.status(201).json({
+      success: true,
+      doc_type: docType,
+      version,
+      title,
+      content_hash: hash,
+      is_material: isMaterial,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+governanceRouter.get('/ropa', requireSuperuser, (_req: Request, res: Response) => {
   res.json({ success: true, records: ROPA_RECORDS });
 });
 
-governanceRouter.get('/consents', requireCompanyAdmin, async (_req: Request, res: Response, next: NextFunction) => {
+governanceRouter.get('/consents', requireSuperuser, async (_req: Request, res: Response, next: NextFunction) => {
   try {
     await ensureGovernanceTables();
     const rows = await prisma.$queryRawUnsafe<Array<any>>(
@@ -582,7 +693,7 @@ governanceRouter.get('/consents', requireCompanyAdmin, async (_req: Request, res
   }
 });
 
-governanceRouter.get('/dsr', requireCompanyAdmin, async (_req: Request, res: Response, next: NextFunction) => {
+governanceRouter.get('/dsr', requireSuperuser, async (_req: Request, res: Response, next: NextFunction) => {
   try {
     await ensureGovernanceTables();
     const rows = await prisma.$queryRawUnsafe<Array<any>>(
@@ -604,7 +715,7 @@ governanceRouter.get('/dsr', requireCompanyAdmin, async (_req: Request, res: Res
   }
 });
 
-governanceRouter.patch('/dsr/:id', requireCompanyAdmin, async (req: Request, res: Response, next: NextFunction) => {
+governanceRouter.patch('/dsr/:id', requireSuperuser, async (req: Request, res: Response, next: NextFunction) => {
   try {
     await ensureGovernanceTables();
     const existing = await prisma.$queryRawUnsafe<Array<any>>(
