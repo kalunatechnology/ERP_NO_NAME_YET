@@ -245,89 +245,92 @@ export const CentralDeletionService = {
       );
     }
 
-    await prisma.$transaction(async (tx) => {
-      const safeIdent = (s: string) => /^[a-zA-Z0-9_]+$/.test(s);
+    const safeIdent = (s: string) => /^[a-zA-Z0-9_]+$/.test(s);
 
-      // 1. Kumpulkan seluruh kolom di schema public yang bernama company_id ATAU punya FK ke core_company
-      const directRefs = await tx.$queryRawUnsafe<Array<{ table_name: string; column_name: string }>>(`
-        SELECT DISTINCT table_name, column_name FROM (
-          SELECT c.table_name, c.column_name
-          FROM information_schema.columns c
-          JOIN information_schema.tables t
-            ON t.table_schema = c.table_schema AND t.table_name = c.table_name
-          WHERE c.table_schema = 'public'
-            AND t.table_type = 'BASE TABLE'
-            AND c.column_name = 'company_id'
-            AND c.table_name <> 'core_company'
-            AND c.table_name <> 'gov_deletion_audit_log'
-          UNION
-          SELECT
-            cl.relname::text AS table_name,
-            att.attname::text AS column_name
-          FROM pg_constraint con
-          JOIN pg_class cl ON cl.oid = con.conrelid
-          JOIN pg_namespace ns ON ns.oid = cl.relnamespace
-          JOIN pg_class ref_cl ON ref_cl.oid = con.confrelid
-          JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = ANY(con.conkey)
-          WHERE con.contype = 'f'
-            AND ns.nspname = 'public'
-            AND ref_cl.relname = 'core_company'
-            AND cl.relname <> 'core_company'
-            AND cl.relname <> 'gov_deletion_audit_log'
-        ) refs
-      `);
-
-      // 2. Kumpulkan seluruh FK antar tabel di schema public
-      const allFks = await tx.$queryRawUnsafe<Array<{
-        child_table: string;
-        child_col: string;
-        parent_table: string;
-        parent_col: string;
-      }>>(`
+    // 1. Read-only discovery DI LUAR transaksi agar error tipe/permission tidak pernah men-abort tx PostgreSQL
+    const directRefs = await prisma.$queryRawUnsafe<Array<{ table_name: string; column_name: string }>>(`
+      SELECT DISTINCT table_name, column_name FROM (
+        SELECT c.table_name, c.column_name
+        FROM information_schema.columns c
+        JOIN information_schema.tables t
+          ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+        WHERE c.table_schema = 'public'
+          AND t.table_type = 'BASE TABLE'
+          AND c.column_name = 'company_id'
+          AND c.table_name <> 'core_company'
+          AND c.table_name <> 'gov_deletion_audit_log'
+        UNION
         SELECT
-          cl.relname::text AS child_table,
-          att.attname::text AS child_col,
-          ref_cl.relname::text AS parent_table,
-          ref_att.attname::text AS parent_col
+          cl.relname::text AS table_name,
+          att.attname::text AS column_name
         FROM pg_constraint con
         JOIN pg_class cl ON cl.oid = con.conrelid
         JOIN pg_namespace ns ON ns.oid = cl.relnamespace
         JOIN pg_class ref_cl ON ref_cl.oid = con.confrelid
-        JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = con.conkey[1]
-        JOIN pg_attribute ref_att ON ref_att.attrelid = con.confrelid AND ref_att.attnum = con.confkey[1]
+        JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = ANY(con.conkey)
         WHERE con.contype = 'f'
           AND ns.nspname = 'public'
-          AND array_length(con.conkey, 1) = 1
-      `);
+          AND ref_cl.relname = 'core_company'
+          AND cl.relname <> 'core_company'
+          AND cl.relname <> 'gov_deletion_audit_log'
+      ) refs
+    `);
 
-      // 3. Jalankan penghapusan berjenjang (anak -> cucu -> cicit) di dalam 1 blok PL/pgSQL
-      // agar super cepat (1 round-trip) dan tidak pernah timeout di Supabase/Prisma.
-      const validDirect = directRefs.filter(
-        (r) => safeIdent(r.table_name) && safeIdent(r.column_name),
-      );
-      const validFks = allFks.filter(
-        (fk) =>
-          fk.child_table !== 'gov_deletion_audit_log' &&
-          fk.child_table !== fk.parent_table &&
-          safeIdent(fk.child_table) &&
-          safeIdent(fk.child_col) &&
-          safeIdent(fk.parent_table) &&
-          safeIdent(fk.parent_col),
-      );
+    const allFks = await prisma.$queryRawUnsafe<Array<{
+      child_table: string;
+      child_col: string;
+      parent_table: string;
+      parent_col: string;
+    }>>(`
+      SELECT
+        cl.relname::text AS child_table,
+        att.attname::text AS child_col,
+        ref_cl.relname::text AS parent_table,
+        ref_att.attname::text AS parent_col
+      FROM pg_constraint con
+      JOIN pg_class cl ON cl.oid = con.conrelid
+      JOIN pg_namespace ns ON ns.oid = cl.relnamespace
+      JOIN pg_class ref_cl ON ref_cl.oid = con.confrelid
+      JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = con.conkey[1]
+      JOIN pg_attribute ref_att ON ref_att.attrelid = con.confrelid AND ref_att.attnum = con.confkey[1]
+      WHERE con.contype = 'f'
+        AND ns.nspname = 'public'
+        AND array_length(con.conkey, 1) = 1
+    `);
 
-      // Cari seluruh tabel yang benar-benar memiliki baris untuk companyId ini
-      const activeTables = new Map<string, { table_name: string; column_name: string }>();
-      for (const ref of validDirect) {
-        const exists = await tx.$queryRawUnsafe<Array<{ ok: number }>>(
-          `SELECT 1 AS ok FROM "public"."${ref.table_name}" WHERE "${ref.column_name}" = $1 LIMIT 1`,
-          companyId,
-        ).catch(() => []);
-        if (exists.length > 0) {
-          activeTables.set(`${ref.table_name}.${ref.column_name}`, ref);
+    const validDirect = directRefs.filter(
+      (r) => safeIdent(r.table_name) && safeIdent(r.column_name),
+    );
+    const validFks = allFks.filter(
+      (fk) =>
+        fk.child_table !== 'gov_deletion_audit_log' &&
+        fk.child_table !== fk.parent_table &&
+        safeIdent(fk.child_table) &&
+        safeIdent(fk.child_col) &&
+        safeIdent(fk.parent_table) &&
+        safeIdent(fk.parent_col),
+    );
+
+    // Cek paralel di luar tx tabel mana saja yang benar-benar punya baris untuk companyId ini (pakai ::text agar aman untuk semua tipe kolom)
+    const activeTables = new Map<string, { table_name: string; column_name: string }>();
+    await Promise.all(
+      validDirect.map(async (ref) => {
+        try {
+          const exists = await prisma.$queryRawUnsafe<Array<{ ok: number }>>(
+            `SELECT 1 AS ok FROM "public"."${ref.table_name}" WHERE "${ref.column_name}"::text = $1 LIMIT 1`,
+            companyId,
+          );
+          if (exists.length > 0) {
+            activeTables.set(`${ref.table_name}.${ref.column_name}`, ref);
+          }
+        } catch {
+          // Lewati jika tabel/view tidak kompatibel
         }
-      }
+      }),
+    );
 
-      // Helper rekursif hapus cucu/cicit yang menunjuk ke tabel aktif (pakai SAVEPOINT pendek unik agar transaksi PG tidak 25P02)
+    // 2. Eksekusi penghapusan atomik hanya pada tabel yang benar-benar memiliki data
+    await prisma.$transaction(async (tx) => {
       let spSeq = 0;
       const safeExecInTx = async (sql: string, param: string): Promise<boolean> => {
         spSeq += 1;
@@ -356,7 +359,7 @@ export const CentralDeletionService = {
           if (visited.has(edgeKey)) continue;
           visited.add(edgeKey);
 
-          const childCondition = `"${fk.child_col}" IN (SELECT "${fk.parent_col}" FROM "public"."${parentTable}" WHERE ${parentWhereSql})`;
+          const childCondition = `"${fk.child_col}"::text IN (SELECT "${fk.parent_col}"::text FROM "public"."${parentTable}" WHERE ${parentWhereSql})`;
           await deleteDescendants(fk.child_table, childCondition, depth + 1, visited);
 
           await safeExecInTx(
@@ -366,13 +369,12 @@ export const CentralDeletionService = {
         }
       };
 
-      // Hapus tabel aktif secara multi-pass (hanya tabel yang benar-benar punya data)
       for (let pass = 0; pass < 6 && activeTables.size > 0; pass += 1) {
         let progressed = false;
         for (const [key, ref] of Array.from(activeTables.entries())) {
-          await deleteDescendants(ref.table_name, `"${ref.column_name}" = $1`, 1, new Set<string>());
+          await deleteDescendants(ref.table_name, `"${ref.column_name}"::text = $1`, 1, new Set<string>());
           const deleted = await safeExecInTx(
-            `DELETE FROM "public"."${ref.table_name}" WHERE "${ref.column_name}" = $1`,
+            `DELETE FROM "public"."${ref.table_name}" WHERE "${ref.column_name}"::text = $1`,
             companyId,
           );
           if (deleted) {
