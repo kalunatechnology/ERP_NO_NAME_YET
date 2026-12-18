@@ -19,6 +19,7 @@ import {
   UserCheck,
   Briefcase,
   ShieldAlert,
+  Trash2,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import api from "@/lib/api/axios";
@@ -418,6 +419,31 @@ export function CompanyManagement({
                             title="Edit profil entitas company"
                           >
                             <Pencil size={13} /> Edit
+                          </button>
+                          <button
+                            onClick={async () => {
+                              const label = comp.legal_name || comp.name || comp.company_code || comp.id;
+                              const confirmed = window.confirm(
+                                `Hapus perusahaan "${label}" (${comp.company_code || "-"}) secara permanen?`,
+                              );
+                              if (!confirmed) return;
+                              try {
+                                await api.delete(`/api/v1/core/companies/${comp.id}/`);
+                                toast.success(`Perusahaan "${label}" berhasil dihapus.`);
+                                await onRefresh();
+                                await refreshProfile();
+                              } catch (err: any) {
+                                toast.error(
+                                  err?.response?.data?.detail ||
+                                  err?.response?.data?.error?.message ||
+                                  "Gagal menghapus perusahaan (pastikan tidak ada transaksi/relasi aktif).",
+                                );
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 transition hover:bg-red-100 cursor-pointer"
+                            title="Hapus entitas company"
+                          >
+                            <Trash2 size={13} /> Hapus
                           </button>
                         </div>
                       </td>
