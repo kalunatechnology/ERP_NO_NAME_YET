@@ -11,6 +11,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { env } from '../../config/env';
 import { AccountsService } from './accounts.service';
 import { evaluateUserReconsent } from '../governance/governance.routes';
+import { recordImmutableDeletionAudit } from '../deletion/central-deletion.service';
 import {
   base64UrlDecode,
   base64UrlEncode,
@@ -65,7 +66,7 @@ import {
   requireCompanyContextForWrite,
   requireSuperAdminForWrite,
 } from '../../middlewares/rbac.middleware';
-import { isSuperAdmin, parseRoleCode, RoleCode } from '../../types/roles';
+import { isCompanyTenant, isSuperAdmin, parseRoleCode, RoleCode } from '../../types/roles';
 import {
   DASHBOARD_WIDGET_CATALOG,
   QUICK_ACCESS_PRESETS,
@@ -2715,7 +2716,107 @@ function mountAccountResources(router: Router) {
   router.get('/user-module-access', requireCompanyAdmin, listUserModuleAccess);
   router.put('/users/:userId/module-access/:moduleCode', requireCompanyAdmin, requireCompanyContextForWrite, setUserModuleAccess);
   router.delete('/users/:userId/module-access/:moduleCode', requireCompanyAdmin, requireCompanyContextForWrite, resetUserModuleAccess);
-  router.use('/users', requireAdminForWrite, requireCompanyContextForWrite, usersCrud());
+  router.delete('/users/:id', requireAdminForWrite, requireCompanyContextForWrite, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const targetUserId = String(req.params.id || '').trim();
+    if (!targetUserId) throw new ValidationError('ID user wajib diisi.');
+    if (targetUserId === req.user?.id) {
+      throw new ForbiddenError('Admin tidak dapat menghapus akun yang sedang digunakan.');
+    }
+
+    const targetUser = await prisma.iam_user.findUnique({
+      where: { id: targetUserId },
+      select: { id: true, email: true, full_name: true, tenant_id: true, is_superuser: true },
+    });
+    if (!targetUser) {
+      res.status(404).json({ detail: 'User tidak ditemukan.' });
+      return;
+    }
+
+    const callerRoles = req.user?.roles ?? [];
+    const callerIsSuper = isSuperAdmin(callerRoles);
+    const callerIsTenantAdmin = isCompanyTenant(callerRoles);
+
+    if (targetUser.is_superuser && !callerIsSuper) {
+      throw new ForbiddenError('Hanya Super Admin yang dapat mengelola akun Super Admin.');
+    }
+
+    if (!callerIsSuper) {
+      if (targetUser.tenant_id !== req.user?.tenant_id) {
+        throw new ForbiddenError('Anda tidak memiliki akses ke user di luar tenant Anda.');
+      }
+      if (!callerIsTenantAdmin) {
+        const membership = await prisma.iam_user_company_membership.findFirst({
+          where: { user_id: targetUserId, company_id: req.companyId ?? '' },
+          select: { id: true },
+        });
+        if (!membership) {
+          throw new ForbiddenError('Company Admin hanya dapat menghapus user di dalam perusahaannya sendiri.');
+        }
+      }
+    }
+
+    let mode: 'HARD' | 'SOFT' = 'HARD';
+    try {
+      await prisma.$transaction(async (tx) => {
+        await tx.iam_user_module_assignment.deleteMany({ where: { user_id: targetUserId } });
+        await tx.iam_user_module_access.deleteMany({ where: { user_id: targetUserId } });
+        await tx.iam_user_permission_override.deleteMany({ where: { user_id: targetUserId } });
+        await tx.iam_user_dashboard_access.deleteMany({ where: { user_id: targetUserId } });
+        await tx.iam_user_project_access.deleteMany({ where: { user_id: targetUserId } });
+        await tx.iam_user_role.deleteMany({ where: { user_id: targetUserId } });
+        await tx.iam_user_company_membership.deleteMany({ where: { user_id: targetUserId } });
+        await tx.iam_user.delete({ where: { id: targetUserId } });
+      });
+    } catch {
+      // Jika user punya jejak transaksi historis (proyek/keuangan/approval), nonaktifkan secara aman
+      mode = 'SOFT';
+      await prisma.iam_user.update({
+        where: { id: targetUserId },
+        data: { is_active: false, status: 'INACTIVE' },
+      });
+    }
+
+    await recordImmutableDeletionAudit({
+      channel: 'STANDARD',
+      actor: {
+        id: String(req.user!.id),
+        email: String(req.user!.email || ''),
+        roles: [...callerRoles],
+        tenantId: req.user!.tenant_id ?? null,
+        companyId: req.companyId ?? null,
+        ipAddress: String(req.ip || req.socket?.remoteAddress || ''),
+        userAgent: String(req.headers['user-agent'] || ''),
+      },
+      permissionVerified: callerIsSuper
+        ? 'SUPERUSER:DELETE_USER'
+        : callerIsTenantAdmin
+          ? 'COMPANY_TENANT:DELETE_USER'
+          : 'COMPANY_ADMIN:DELETE_USER',
+      tenantId: targetUser.tenant_id,
+      companyId: req.companyId ?? null,
+      resourceType: 'USER',
+      resourceId: targetUser.id,
+      resourceLabel: `${targetUser.full_name} (${targetUser.email})`,
+      deleteMode: mode,
+      reason: String(req.body?.reason || 'User removed by administrator'),
+      status: 'COMPLETED',
+    });
+
+    res.status(200).json({
+      success: true,
+      mode,
+      message:
+        mode === 'HARD'
+          ? `User ${targetUser.email} berhasil dihapus permanen.`
+          : `User ${targetUser.email} memiliki riwayat transaksi sehingga dinonaktifkan (Soft Delete).`,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.use('/users', requireAdminForWrite, requireCompanyContextForWrite, usersCrud());
   router.use('/roles', requireAdminForWrite, (req, _res, next) => {
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase())) {
       return next(new ForbiddenError('Role operasional global sudah dipensiunkan. Buat atau ubah Role Profile pada modul terkait.'));
