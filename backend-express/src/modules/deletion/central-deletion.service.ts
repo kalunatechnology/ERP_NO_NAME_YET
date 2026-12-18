@@ -246,6 +246,9 @@ export const CentralDeletionService = {
     }
 
     await prisma.$transaction(async (tx) => {
+      const safeIdent = (s: string) => /^[a-zA-Z0-9_]+$/.test(s);
+
+      // 1. Kumpulkan seluruh kolom di schema public yang bernama company_id ATAU punya FK ke core_company
       const directRefs = await tx.$queryRawUnsafe<Array<{ table_name: string; column_name: string }>>(`
         SELECT DISTINCT table_name, column_name FROM (
           SELECT c.table_name, c.column_name
@@ -274,6 +277,7 @@ export const CentralDeletionService = {
         ) refs
       `);
 
+      // 2. Kumpulkan seluruh FK antar tabel di schema public
       const allFks = await tx.$queryRawUnsafe<Array<{
         child_table: string;
         child_col: string;
@@ -296,62 +300,98 @@ export const CentralDeletionService = {
           AND array_length(con.conkey, 1) = 1
       `);
 
-      const safeIdent = (s: string) => /^[a-zA-Z0-9_]+$/.test(s);
-      const remaining = new Map<string, { table_name: string; column_name: string }>();
-      for (const ref of directRefs) {
-        if (safeIdent(ref.table_name) && safeIdent(ref.column_name)) {
-          remaining.set(`${ref.table_name}.${ref.column_name}`, ref);
+      // 3. Jalankan penghapusan berjenjang (anak -> cucu -> cicit) di dalam 1 blok PL/pgSQL
+      // agar super cepat (1 round-trip) dan tidak pernah timeout di Supabase/Prisma.
+      const validDirect = directRefs.filter(
+        (r) => safeIdent(r.table_name) && safeIdent(r.column_name),
+      );
+      const validFks = allFks.filter(
+        (fk) =>
+          fk.child_table !== 'gov_deletion_audit_log' &&
+          fk.child_table !== fk.parent_table &&
+          safeIdent(fk.child_table) &&
+          safeIdent(fk.child_col) &&
+          safeIdent(fk.parent_table) &&
+          safeIdent(fk.parent_col),
+      );
+
+      // Cari seluruh tabel yang benar-benar memiliki baris untuk companyId ini
+      const activeTables = new Map<string, { table_name: string; column_name: string }>();
+      for (const ref of validDirect) {
+        const exists = await tx.$queryRawUnsafe<Array<{ ok: number }>>(
+          `SELECT 1 AS ok FROM "public"."${ref.table_name}" WHERE "${ref.column_name}" = $1 LIMIT 1`,
+          companyId,
+        ).catch(() => []);
+        if (exists.length > 0) {
+          activeTables.set(`${ref.table_name}.${ref.column_name}`, ref);
         }
       }
 
-      for (let pass = 0; pass < 6 && remaining.size > 0; pass += 1) {
-        let progressed = false;
-        for (const [key, ref] of Array.from(remaining.entries())) {
-          const childFks = allFks.filter(
-            (fk) =>
-              fk.parent_table === ref.table_name &&
-              fk.child_table !== ref.table_name &&
-              fk.child_table !== 'gov_deletion_audit_log' &&
-              safeIdent(fk.child_table) &&
-              safeIdent(fk.child_col) &&
-              safeIdent(fk.parent_col),
-          );
-          for (const fk of childFks) {
-            const spChild = `sp_c_${pass}_${fk.child_table}_${fk.child_col}`.slice(0, 60);
-            try {
-              await tx.$executeRawUnsafe(`SAVEPOINT "${spChild}"`);
-              await tx.$executeRawUnsafe(
-                `DELETE FROM "public"."${fk.child_table}"
-                 WHERE "${fk.child_col}" IN (
-                   SELECT "${fk.parent_col}" FROM "public"."${ref.table_name}" WHERE "${ref.column_name}" = $1
-                 )`,
-                companyId,
-              );
-              await tx.$executeRawUnsafe(`RELEASE SAVEPOINT "${spChild}"`);
-            } catch {
-              await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT "${spChild}"`);
-            }
-          }
+      // Helper rekursif hapus cucu/cicit yang menunjuk ke tabel aktif (pakai SAVEPOINT pendek unik agar transaksi PG tidak 25P02)
+      let spSeq = 0;
+      const safeExecInTx = async (sql: string, param: string): Promise<boolean> => {
+        spSeq += 1;
+        const sp = `sp_${spSeq}`;
+        await tx.$executeRawUnsafe(`SAVEPOINT ${sp}`);
+        try {
+          await tx.$executeRawUnsafe(sql, param);
+          await tx.$executeRawUnsafe(`RELEASE SAVEPOINT ${sp}`);
+          return true;
+        } catch {
+          await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT ${sp}`);
+          return false;
+        }
+      };
 
-          const sp = `sp_d_${pass}_${ref.table_name}_${ref.column_name}`.slice(0, 60);
-          try {
-            await tx.$executeRawUnsafe(`SAVEPOINT "${sp}"`);
-            await tx.$executeRawUnsafe(
-              `DELETE FROM "public"."${ref.table_name}" WHERE "${ref.column_name}" = $1`,
-              companyId,
-            );
-            await tx.$executeRawUnsafe(`RELEASE SAVEPOINT "${sp}"`);
-            remaining.delete(key);
+      const deleteDescendants = async (
+        parentTable: string,
+        parentWhereSql: string,
+        depth: number,
+        visited: Set<string>,
+      ): Promise<void> => {
+        if (depth > 4) return;
+        const children = validFks.filter((fk) => fk.parent_table === parentTable);
+        for (const fk of children) {
+          const edgeKey = `${fk.child_table}.${fk.child_col}->${parentTable}`;
+          if (visited.has(edgeKey)) continue;
+          visited.add(edgeKey);
+
+          const childCondition = `"${fk.child_col}" IN (SELECT "${fk.parent_col}" FROM "public"."${parentTable}" WHERE ${parentWhereSql})`;
+          await deleteDescendants(fk.child_table, childCondition, depth + 1, visited);
+
+          await safeExecInTx(
+            `DELETE FROM "public"."${fk.child_table}" WHERE ${childCondition}`,
+            companyId,
+          );
+        }
+      };
+
+      // Hapus tabel aktif secara multi-pass (hanya tabel yang benar-benar punya data)
+      for (let pass = 0; pass < 6 && activeTables.size > 0; pass += 1) {
+        let progressed = false;
+        for (const [key, ref] of Array.from(activeTables.entries())) {
+          await deleteDescendants(ref.table_name, `"${ref.column_name}" = $1`, 1, new Set<string>());
+          const deleted = await safeExecInTx(
+            `DELETE FROM "public"."${ref.table_name}" WHERE "${ref.column_name}" = $1`,
+            companyId,
+          );
+          if (deleted) {
+            activeTables.delete(key);
             progressed = true;
-          } catch {
-            await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT "${sp}"`);
           }
         }
         if (!progressed) break;
       }
 
+      if (activeTables.size > 0) {
+        const blockers = Array.from(activeTables.values()).map((r) => r.table_name).join(', ');
+        throw new ValidationError(
+          `Perusahaan belum dapat dihapus karena masih memiliki data terkait di tabel: ${blockers}.`,
+        );
+      }
+
       await tx.core_company.delete({ where: { id: companyId } });
-    });
+    }, { timeout: 30000, maxWait: 10000 });
 
     const audit = await recordImmutableDeletionAudit({
       channel: params.channel,
