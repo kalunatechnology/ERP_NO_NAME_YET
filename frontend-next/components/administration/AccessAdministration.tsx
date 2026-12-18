@@ -374,17 +374,18 @@ export function AccessAdministration() {
       `${nextActive ? "Aktifkan kembali" : "Nonaktifkan"} akun ${target.full_name || target.email}?`,
     );
     if (!confirmed) return;
+    const toastId = toast.loading("Memperbarui status user...");
     try {
       const headers = contextCompany ? { "X-Company-ID": contextCompany } : undefined;
       await api.patch(
         `/api/v1/accounts/users/${target.id}/`,
         { is_active: nextActive, status: nextActive ? "ACTIVE" : "INACTIVE" },
-        { headers },
+        { headers, timeout: 45000 },
       );
-      toast.success(`Status user ${target.email} berhasil diperbarui.`);
+      toast.success(`Status user ${target.email} berhasil diperbarui.`, { id: toastId });
       await loadBase();
     } catch (error: any) {
-      toast.error(errorMessage(error, "Gagal memperbarui status user."));
+      toast.error(errorMessage(error, "Gagal memperbarui status user."), { id: toastId });
     }
   };
 
@@ -397,15 +398,16 @@ export function AccessAdministration() {
       `Hapus akun "${target.full_name || target.email}" (${target.email})?\n\nJika user belum memiliki riwayat transaksi, akun akan dihapus permanen. Jika sudah memiliki riwayat transaksi, akun akan dinonaktifkan secara aman.`,
     );
     if (!confirmed) return;
+    const toastId = toast.loading(`Memproses penghapusan ${target.email}...`);
     try {
       const targetComp = target.company_id || contextCompany;
       const headers = targetComp ? { "X-Company-ID": targetComp } : undefined;
-      const res = await api.delete(`/api/v1/accounts/users/${target.id}`, { headers });
-      toast.success(res.data?.message || `User ${target.email} berhasil dihapus.`);
+      const res = await api.delete(`/api/v1/accounts/users/${target.id}`, { headers, timeout: 45000 });
+      toast.success(res.data?.message || `User ${target.email} berhasil dihapus.`, { id: toastId });
       if (selectedUserId === target.id) setSelectedUserId("");
       await loadBase();
     } catch (error: any) {
-      toast.error(errorMessage(error, "Gagal menghapus user."));
+      toast.error(errorMessage(error, "Gagal menghapus user."), { id: toastId });
     }
   };
 

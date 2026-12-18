@@ -2757,17 +2757,25 @@ function mountAccountResources(router: Router) {
     }
 
     let mode: 'HARD' | 'SOFT' = 'HARD';
+    const escapedUserId = targetUserId.replace(/'/g, "''");
     try {
       await prisma.$transaction(async (tx) => {
-        await tx.iam_user_module_assignment.deleteMany({ where: { user_id: targetUserId } });
-        await tx.iam_user_module_access.deleteMany({ where: { user_id: targetUserId } });
-        await tx.iam_user_permission_override.deleteMany({ where: { user_id: targetUserId } });
-        await tx.iam_user_dashboard_access.deleteMany({ where: { user_id: targetUserId } });
-        await tx.iam_user_project_access.deleteMany({ where: { user_id: targetUserId } });
-        await tx.iam_user_role.deleteMany({ where: { user_id: targetUserId } });
-        await tx.iam_user_company_membership.deleteMany({ where: { user_id: targetUserId } });
-        await tx.iam_user.delete({ where: { id: targetUserId } });
-      });
+        await tx.$executeRawUnsafe(`
+          DO $$
+          DECLARE
+            v_uid TEXT := '${escapedUserId}';
+          BEGIN
+            DELETE FROM public.iam_user_module_assignment WHERE user_id = v_uid;
+            DELETE FROM public.iam_user_module_access WHERE user_id = v_uid;
+            DELETE FROM public.iam_user_permission_override WHERE user_id = v_uid;
+            DELETE FROM public.iam_user_dashboard_access WHERE user_id = v_uid;
+            DELETE FROM public.iam_user_project_access WHERE user_id = v_uid;
+            DELETE FROM public.iam_user_role WHERE user_id = v_uid;
+            DELETE FROM public.iam_user_company_membership WHERE user_id = v_uid;
+            DELETE FROM public.iam_user WHERE id = v_uid;
+          END $$;
+        `);
+      }, { timeout: 20000, maxWait: 5000 });
     } catch {
       // Jika user punya jejak transaksi historis (proyek/keuangan/approval), nonaktifkan secara aman
       mode = 'SOFT';
