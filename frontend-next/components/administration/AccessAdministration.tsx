@@ -56,6 +56,7 @@ type UserRow = {
   full_name?: string;
   email: string;
   tenant_id?: string;
+  company_id?: string | null;
   department_id?: string | null;
   role_level?: "GM" | "SPV" | "STAFF" | string;
   job_title?: string | null;
@@ -127,6 +128,8 @@ export function AccessAdministration() {
   // Super Admin active tab
   const [activeTab, setActiveTab] = useState<SuperAdminTab>("topology");
   const [tenantFilterForCompany, setTenantFilterForCompany] = useState("ALL");
+  const [userTabTenantFilter, setUserTabTenantFilter] = useState<string>("ALL");
+  const [userTabScopeMode, setUserTabScopeMode] = useState<"COMPANY" | "TENANT">("COMPANY");
 
   // State data
   const [tenants, setTenants] = useState<TenantItem[]>([]);
@@ -206,14 +209,42 @@ export function AccessAdministration() {
     return () => { active = false; };
   }, [contextCompany, inviteOpen, isSuper, superInvite.company_id, superInviteOpen]);
 
-  // All users filtered by search
+  // Sync tenant filter for User & Department tab when Company Tenant logs in or selectedCompany changes
+  const scopedTenantsForTabs = useMemo(() => {
+    if (isCompanyTenant && user?.tenant_id) {
+      return tenants.filter((t) => t.id === user.tenant_id);
+    }
+    return tenants;
+  }, [tenants, isCompanyTenant, user?.tenant_id]);
+
+  const effectiveTenantFilter = isCompanyTenant && user?.tenant_id ? user.tenant_id : userTabTenantFilter;
+
+  const companiesInSelectedTenant = useMemo(() => {
+    if (!effectiveTenantFilter || effectiveTenantFilter === "ALL") {
+      return isCompanyTenant && user?.tenant_id
+        ? companies.filter((c) => c.tenant_id === user.tenant_id)
+        : companies;
+    }
+    return companies.filter((c) => c.tenant_id === effectiveTenantFilter);
+  }, [companies, effectiveTenantFilter, isCompanyTenant, user?.tenant_id]);
+
+  // Users classified strictly by selected Tenant -> Company
   const filteredAllUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
-    if (!q) return users;
-    return users.filter((u) =>
-      `${u.full_name ?? ""} ${u.email}`.toLowerCase().includes(q)
-    );
-  }, [users, userSearch]);
+    return users.filter((u) => {
+      if (effectiveTenantFilter !== "ALL" && u.tenant_id !== effectiveTenantFilter) {
+        return false;
+      }
+      if (userTabScopeMode === "COMPANY" && selectedCompany) {
+        const matchesDirectCompany = u.company_id ? u.company_id === selectedCompany : true;
+        const selectedCompObj = companies.find((c) => c.id === selectedCompany);
+        const matchesTenantWhenNoCompanyId = !u.company_id && selectedCompObj?.tenant_id ? u.tenant_id === selectedCompObj.tenant_id : false;
+        if (!matchesDirectCompany && !matchesTenantWhenNoCompanyId) return false;
+      }
+      if (!q) return true;
+      return `${u.full_name ?? ""} ${u.email}`.toLowerCase().includes(q);
+    });
+  }, [users, userSearch, effectiveTenantFilter, userTabScopeMode, selectedCompany, companies]);
 
   const [userPage, setUserPage] = useState(1);
   const [userPageSize, setUserPageSize] = useState(10);
@@ -787,8 +818,12 @@ export function AccessAdministration() {
                 setActiveTab(isSuper ? "modules" : "hierarchy");
               }}
               onOpenUsersForCompany={(companyId) => {
+                const targetComp = companies.find((c) => c.id === companyId);
+                if (targetComp?.tenant_id) setUserTabTenantFilter(targetComp.tenant_id);
+                setUserTabScopeMode("COMPANY");
                 setSelectedCompany(companyId);
                 setCompany(companyId);
+                setUserPage(1);
                 setActiveTab("users");
               }}
             />
@@ -850,6 +885,114 @@ export function AccessAdministration() {
 
           {(activeTab === "users" || activeTab === "departments") && (
             <div className="space-y-6">
+              {/* Cascading Classification Bar: Tenant -> Company (PT) */}
+              <div className="rounded-[24px] border border-[#DCE8F5] bg-gradient-to-r from-[#F4F9FF] via-white to-[#F8FAFC] p-5">
+                <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+                  <div>
+                    <div className="inline-flex items-center gap-1.5 rounded-full bg-[#163D64] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+                      Klasifikasi Struktur Tenant &rarr; Company
+                    </div>
+                    <h2 className="mt-1.5 text-sm font-bold text-[#0F172A]">
+                      Pilih Tenant &amp; Perusahaan (PT) untuk Mengelola Unit dan Pengguna
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[#64748B]">
+                      Daftar Departemen dan Pengguna otomatis tersaring sesuai Tenant &amp; PT yang Anda pilih agar tidak tercampur lintas grup.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-end gap-3">
+                    {!isCompanyTenant && (
+                      <div className="min-w-[200px]">
+                        <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-[#475569]">
+                          1. Tenant (Grup)
+                        </label>
+                        <select
+                          value={effectiveTenantFilter}
+                          onChange={(e) => {
+                            const nextTenant = e.target.value;
+                            setUserTabTenantFilter(nextTenant);
+                            setUserPage(1);
+                            const nextComps =
+                              nextTenant === "ALL"
+                                ? companies
+                                : companies.filter((c) => c.tenant_id === nextTenant);
+                            if (nextComps.length > 0 && !nextComps.some((c) => c.id === selectedCompany)) {
+                              setSelectedCompany(nextComps[0].id);
+                              setCompany(nextComps[0].id);
+                            }
+                          }}
+                          className="h-9 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#0F172A] outline-none focus:border-[#0876CD]"
+                        >
+                          <option value="ALL">Semua Tenant ({tenants.length})</option>
+                          {scopedTenantsForTabs.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.name} ({t.code})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    <div className="min-w-[220px]">
+                      <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-[#475569]">
+                        {isCompanyTenant ? "Pilih Perusahaan (PT)" : "2. Perusahaan (PT)"}
+                      </label>
+                      <select
+                        value={selectedCompany}
+                        onChange={(e) => {
+                          const nextCompId = e.target.value;
+                          setSelectedCompany(nextCompId);
+                          setCompany(nextCompId);
+                          setUserPage(1);
+                        }}
+                        className="h-9 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#0F172A] outline-none focus:border-[#0876CD]"
+                      >
+                        {companiesInSelectedTenant.length === 0 ? (
+                          <option value="">Belum ada PT di tenant ini</option>
+                        ) : (
+                          companiesInSelectedTenant.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.legal_name || c.name || c.company_code}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    </div>
+
+                    <div className="inline-flex rounded-xl border border-[#E2E8F0] bg-white p-0.5 text-xs font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUserTabScopeMode("COMPANY");
+                          setUserPage(1);
+                        }}
+                        className={`rounded-lg px-3 py-1.5 transition cursor-pointer ${
+                          userTabScopeMode === "COMPANY"
+                            ? "bg-[#163D64] text-white"
+                            : "text-[#64748B] hover:text-[#0F172A]"
+                        }`}
+                      >
+                        Hanya PT Terpilih
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUserTabScopeMode("TENANT");
+                          setUserPage(1);
+                        }}
+                        className={`rounded-lg px-3 py-1.5 transition cursor-pointer ${
+                          userTabScopeMode === "TENANT"
+                            ? "bg-[#163D64] text-white"
+                            : "text-[#64748B] hover:text-[#0F172A]"
+                        }`}
+                      >
+                        Semua PT di Tenant
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               <div className="rounded-[24px] border border-[#EFEFEF] bg-white p-6 space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#EFEFEF] pb-4">
                   <div>
@@ -868,20 +1011,6 @@ export function AccessAdministration() {
                       totalItems={departments.length}
                       filteredCount={departmentsTable.totalItems}
                     />
-                    <select
-                      value={selectedCompany}
-                      onChange={(e) => {
-                        setSelectedCompany(e.target.value);
-                        setCompany(e.target.value);
-                      }}
-                      className="h-9 rounded-xl border border-[#E2E8F0] bg-white px-3 text-xs font-semibold text-[#0F172A]"
-                    >
-                      {companies.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.legal_name || c.name || c.company_code}
-                        </option>
-                      ))}
-                    </select>
                     <button
                       type="button"
                       onClick={() => openNewDepartmentModal("DEPARTMENT")}
@@ -985,8 +1114,16 @@ export function AccessAdministration() {
               <div className="rounded-[24px] border border-[#EFEFEF] bg-white">
                 <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#EFEFEF] px-6 py-4">
                   <div>
-                    <h2 className="font-bold text-[#163D64]">Semua Pengguna Platform</h2>
-                    <p className="mt-0.5 text-xs text-[#64748B]">{users.length} pengguna terdaftar di seluruh tenant</p>
+                    <h2 className="font-bold text-[#163D64]">
+                      {userTabScopeMode === "COMPANY" && selectedCompany
+                        ? `Pengguna pada ${companies.find((c) => c.id === selectedCompany)?.legal_name || "PT Terpilih"}`
+                        : effectiveTenantFilter !== "ALL"
+                          ? `Pengguna pada Tenant ${tenants.find((t) => t.id === effectiveTenantFilter)?.name || ""}`
+                          : "Semua Pengguna Platform"}
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[#64748B]">
+                      Menampilkan {filteredAllUsers.length} dari {users.length} pengguna terdaftar (tersaring berdasarkan Tenant &amp; PT)
+                    </p>
                   </div>
                   <TableSearchBar
                     query={userSearch}
@@ -1029,7 +1166,9 @@ export function AccessAdministration() {
                           .slice((userPage - 1) * userPageSize, userPage * userPageSize)
                           .map((u) => {
                             const tenant = tenants.find((t) => t.id === u.tenant_id);
-                            const userCompany = companies.find((c) => c.tenant_id === u.tenant_id);
+                            const userCompany =
+                              (u.company_id ? companies.find((c) => c.id === u.company_id) : undefined) ||
+                              companies.find((c) => c.tenant_id === u.tenant_id);
                             return (
                               <tr key={u.id} className="transition hover:bg-[#FDFDFD]">
                                 <td className="px-6 py-3">
