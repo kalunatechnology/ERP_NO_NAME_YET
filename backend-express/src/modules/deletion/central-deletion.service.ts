@@ -249,8 +249,8 @@ export const CentralDeletionService = {
 
     // 1. Read-only discovery DI LUAR transaksi agar error tipe/permission tidak pernah men-abort tx PostgreSQL
     const directRefs = await prisma.$queryRawUnsafe<Array<{ table_name: string; column_name: string }>>(`
-      SELECT DISTINCT table_name, column_name FROM (
-        SELECT c.table_name, c.column_name
+      SELECT DISTINCT table_name::text AS table_name, column_name::text AS column_name FROM (
+        SELECT c.table_name::text AS table_name, c.column_name::text AS column_name
         FROM information_schema.columns c
         JOIN information_schema.tables t
           ON t.table_schema = c.table_schema AND t.table_name = c.table_name

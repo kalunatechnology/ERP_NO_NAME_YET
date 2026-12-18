@@ -540,7 +540,7 @@ coreRouter.get('/companies/:id/backup', authenticate, async (req: Request, res: 
     }
 
     const tables = await prisma.$queryRawUnsafe<Array<{ table_name: string }>>(`
-      SELECT DISTINCT c.table_name
+      SELECT DISTINCT c.table_name::text AS table_name
       FROM information_schema.columns c
       JOIN information_schema.tables t
         ON t.table_schema = c.table_schema AND t.table_name = c.table_name
@@ -548,7 +548,7 @@ coreRouter.get('/companies/:id/backup', authenticate, async (req: Request, res: 
         AND t.table_type = 'BASE TABLE'
         AND c.column_name = 'company_id'
         AND c.table_name <> 'core_company'
-      ORDER BY c.table_name ASC
+      ORDER BY table_name ASC
     `);
 
     const data: Record<string, unknown[]> = {};
