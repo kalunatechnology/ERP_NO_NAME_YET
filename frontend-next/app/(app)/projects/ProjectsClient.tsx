@@ -1,3 +1,4 @@
+"use client";
 import { showConfirm, showPrompt } from "@/components/ui/GlobalDialogProvider";
 /**
  * File: frontend-next/app/(app)/projects/ProjectsClient.tsx
@@ -6,7 +7,6 @@ import { showConfirm, showPrompt } from "@/components/ui/GlobalDialogProvider";
  * Integration: Called by Next routing or parent components; API and browser-state effects are documented on the responsible functions below.
  * Boundary: This file owns presentation/orchestration only and relies on shared context/API modules for identity and persistence.
  */
-"use client";
 
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";

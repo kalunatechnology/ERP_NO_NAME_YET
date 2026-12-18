@@ -1,3 +1,4 @@
+"use client";
 import { showConfirm } from "@/components/ui/GlobalDialogProvider";
 /**
  * Company access administration workspace.
@@ -10,7 +11,6 @@ import { showConfirm } from "@/components/ui/GlobalDialogProvider";
  * Company Admin works in a user-first matrix and delegates modules
  * already provisioned to their company.
  */
-"use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TablePagination, TableSearchBar, useTablePagination } from "@/components/ui/TablePagination";

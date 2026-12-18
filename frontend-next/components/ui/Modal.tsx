@@ -1,3 +1,4 @@
+"use client";
 /**
  * File: frontend-next/components/ui/Modal.tsx
  *
@@ -5,7 +6,6 @@
  * Responsibility: Owns the executable contracts declared here and their framework/import integration boundary.
  * Dependencies and side effects: Function comments identify HTTP, persistence, browser-state, and security effects where present.
  */
-"use client";
 
 import { useEffect, useId, useRef, ReactNode } from "react";
 import { X } from "lucide-react";

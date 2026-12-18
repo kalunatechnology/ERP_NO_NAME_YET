@@ -1,3 +1,4 @@
+"use client";
 import { showConfirm } from "@/components/ui/GlobalDialogProvider";
 /**
  * File: frontend-next/components/administration/MarbotConfigModal.tsx
@@ -5,7 +6,6 @@ import { showConfirm } from "@/components/ui/GlobalDialogProvider";
  * Purpose: Super Admin Modal to view, test, configure, and manage MarBot chatbot integration per-tenant.
  * Allows switching from static .env to database-managed credentials directly from the UI.
  */
-"use client";
 
 import { useState, useEffect, FormEvent } from "react";
 import {
