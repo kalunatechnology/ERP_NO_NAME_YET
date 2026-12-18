@@ -20,6 +20,7 @@ import {
   Briefcase,
   ShieldAlert,
   Trash2,
+  Download,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import api from "@/lib/api/axios";
@@ -77,6 +78,33 @@ export function CompanyManagement({
   const [createOpen, setCreateOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [selectedCompany, setSelectedCompany] = useState<CompanyDetail | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<CompanyDetail | null>(null);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deleteAcknowledged, setDeleteAcknowledged] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [backingUpId, setBackingUpId] = useState<string | null>(null);
+
+  const handleDownloadBackup = async (comp: CompanyDetail) => {
+    setBackingUpId(comp.id);
+    try {
+      const res = await api.get(`/api/v1/core/companies/${comp.id}/backup`, { responseType: "blob" });
+      const blob = new Blob([res.data], { type: "application/json" });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const safeCode = (comp.company_code || comp.id).replace(/[^a-zA-Z0-9_-]/g, "_");
+      a.href = url;
+      a.download = `backup-${safeCode}-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+      toast.success(`Backup data "${comp.legal_name || comp.company_code}" berhasil diunduh.`);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.detail || "Gagal mengunduh backup data perusahaan.");
+    } finally {
+      setBackingUpId(null);
+    }
+  };
 
   // Form states for Create Company
   const [tenantId, setTenantId] = useState("");
@@ -421,24 +449,18 @@ export function CompanyManagement({
                             <Pencil size={13} /> Edit
                           </button>
                           <button
-                            onClick={async () => {
-                              const label = comp.legal_name || comp.name || comp.company_code || comp.id;
-                              const confirmed = window.confirm(
-                                `Hapus perusahaan "${label}" (${comp.company_code || "-"}) secara permanen?`,
-                              );
-                              if (!confirmed) return;
-                              try {
-                                await api.delete(`/api/v1/core/companies/${comp.id}/`);
-                                toast.success(`Perusahaan "${label}" berhasil dihapus.`);
-                                await onRefresh();
-                                await refreshProfile();
-                              } catch (err: any) {
-                                toast.error(
-                                  err?.response?.data?.detail ||
-                                  err?.response?.data?.error?.message ||
-                                  "Gagal menghapus perusahaan (pastikan tidak ada transaksi/relasi aktif).",
-                                );
-                              }
+                            onClick={() => void handleDownloadBackup(comp)}
+                            disabled={backingUpId === comp.id}
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
+                            title="Unduh backup data perusahaan (JSON)"
+                          >
+                            <Download size={13} /> {backingUpId === comp.id ? "Backup..." : "Backup"}
+                          </button>
+                          <button
+                            onClick={() => {
+                              setDeleteTarget(comp);
+                              setDeleteConfirmText("");
+                              setDeleteAcknowledged(false);
                             }}
                             className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 transition hover:bg-red-100 cursor-pointer"
                             title="Hapus entitas company"
@@ -809,6 +831,141 @@ export function CompanyManagement({
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Modal Konfirmasi Hapus Company (Ala GitHub Danger Zone + Opsi Backup) */}
+      <Modal
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => {
+          if (deleting) return;
+          setDeleteTarget(null);
+          setDeleteConfirmText("");
+          setDeleteAcknowledged(false);
+        }}
+        title="Hapus Perusahaan Secara Permanen"
+        size="md"
+      >
+        {deleteTarget && (() => {
+          const expectedCode = (deleteTarget.company_code || deleteTarget.legal_name || deleteTarget.name || deleteTarget.id).trim();
+          const canConfirm = deleteAcknowledged && deleteConfirmText.trim() === expectedCode;
+          return (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-900 space-y-2">
+                <div className="flex items-start gap-2.5">
+                  <ShieldAlert size={18} className="mt-0.5 shrink-0 text-red-600" />
+                  <div>
+                    <p className="font-bold text-red-950">Peringatan Kritis — Tindakan Ini Tidak Dapat Dibatalkan!</p>
+                    <p className="mt-1 leading-5 text-red-800">
+                      Menghapus <strong>{deleteTarget.legal_name || deleteTarget.name || "-"}</strong>{" "}
+                      (<span className="font-mono font-bold">{deleteTarget.company_code || "-"}</span>) akan{" "}
+                      <strong>menghapus permanen seluruh data</strong> yang terikat pada perusahaan ini:
+                    </p>
+                  </div>
+                </div>
+                <ul className="list-disc pl-7 space-y-0.5 text-[11px] text-red-800">
+                  <li>Seluruh data Proyek, WBS, Tugas Harian, dan Lembar Waktu</li>
+                  <li>Seluruh transaksi Keuangan, Jurnal, Faktur, Anggaran, dan Aset Tetap</li>
+                  <li>Seluruh data CRM, Prospek, Penawaran, Persediaan/Gudang, dan Pengadaan</li>
+                  <li>Seluruh data SDM/Payroll, Departemen, dan Keanggotaan Pengguna perusahaan ini</li>
+                </ul>
+              </div>
+
+              {/* Opsi Backup Sebelum Hapus */}
+              <div className="flex flex-col gap-2 rounded-xl border border-[#DCE8F5] bg-[#F4F9FF] p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="text-xs text-[#163D64]">
+                  <p className="font-bold">Disarankan: Unduh Backup Sebelum Menghapus</p>
+                  <p className="text-[11px] text-[#475569]">
+                    Simpan salinan penuh database perusahaan dalam format JSON ke perangkat Anda.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={backingUpId === deleteTarget.id || deleting}
+                  onClick={() => void handleDownloadBackup(deleteTarget)}
+                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#0876CD] bg-white px-3 py-2 text-xs font-semibold text-[#0876CD] transition hover:bg-[#EFF6FF] disabled:opacity-50 cursor-pointer"
+                >
+                  <Download size={13} />
+                  {backingUpId === deleteTarget.id ? "Mengunduh..." : "Unduh Backup JSON"}
+                </button>
+              </div>
+
+              {/* Checkbox Pemahaman Ala GitHub */}
+              <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-xs text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={deleteAcknowledged}
+                  onChange={(e) => setDeleteAcknowledged(e.target.checked)}
+                  disabled={deleting}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-red-600 focus:ring-red-500"
+                />
+                <span>
+                  Saya memahami bahwa <strong>seluruh data perusahaan ini akan hilang permanen</strong> dan tidak dapat dipulihkan kembali setelah dihapus.
+                </span>
+              </label>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#334155]">
+                  Untuk melanjutkan, ketik kode perusahaan{" "}
+                  <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono font-bold text-red-700">{expectedCode}</span>{" "}
+                  di bawah ini:
+                </label>
+                <input
+                  type="text"
+                  value={deleteConfirmText}
+                  onChange={(e) => setDeleteConfirmText(e.target.value)}
+                  disabled={deleting}
+                  placeholder={expectedCode}
+                  autoFocus
+                  className="mt-1.5 h-10 w-full rounded-xl border border-[#CBD5E1] px-3 font-mono text-sm text-[#0F172A] outline-none focus:border-red-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => {
+                    setDeleteTarget(null);
+                    setDeleteConfirmText("");
+                    setDeleteAcknowledged(false);
+                  }}
+                  className="rounded-xl border border-[#E2E8F0] px-4 py-2 text-xs font-semibold text-[#475569] hover:bg-[#F8FAFC] cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={!canConfirm || deleting}
+                  onClick={async () => {
+                    setDeleting(true);
+                    try {
+                      const label = deleteTarget.legal_name || deleteTarget.name || expectedCode;
+                      await api.delete(`/api/v1/core/companies/${deleteTarget.id}/`);
+                      toast.success(`Perusahaan "${label}" beserta seluruh datanya berhasil dihapus permanen.`);
+                      setDeleteTarget(null);
+                      setDeleteConfirmText("");
+                      setDeleteAcknowledged(false);
+                      await onRefresh();
+                      await refreshProfile();
+                    } catch (err: any) {
+                      toast.error(
+                        err?.response?.data?.detail ||
+                        err?.response?.data?.error?.message ||
+                        "Gagal menghapus perusahaan.",
+                      );
+                    } finally {
+                      setDeleting(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
+                >
+                  <Trash2 size={14} />
+                  {deleting ? "Menghapus Permanen..." : "Saya Paham, Hapus Permanen"}
+                </button>
+              </div>
+            </div>
+          );
+        })()}
       </Modal>
     </div>
   );

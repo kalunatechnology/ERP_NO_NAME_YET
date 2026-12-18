@@ -13,7 +13,7 @@ import { CoreService } from './core.service';
 import { authenticate } from '../../middlewares/auth.middleware';
 import { createCrudRouter } from '../../utils/crud-factory';
 import { requireAdminForWrite, requireRole, requireSuperAdminForWrite, requireSuperuser } from '../../middlewares/rbac.middleware';
-import { isSuperAdmin, RoleCode } from '../../types/roles';
+import { isCompanyAdmin, isCompanyTenant, isSuperAdmin, RoleCode } from '../../types/roles';
 import { ForbiddenError, ValidationError } from '../../utils/errors';
 import { MarbotTenantService } from '../marbot/brain/tenant/tenant.service';
 import { assertNativeMarbotStorageReady } from '../marbot/brain/runtime.service';
@@ -25,7 +25,7 @@ const requireFinanceOrAdminForCompanyWrite = (req: Request, _res: Response, next
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
   if (!req.user) return next(new ForbiddenError('Autentikasi diperlukan.'));
   const activeRole = req.user.active_role_code ?? req.user.roles[0] ?? '';
-  if (isSuperAdmin(req.user.roles) || activeRole === RoleCode.COMPANY_ADMIN || activeRole === RoleCode.FINANCE) return next();
+  if (isSuperAdmin(req.user.roles) || isCompanyTenant(req.user.roles) || activeRole === RoleCode.COMPANY_ADMIN || activeRole === RoleCode.FINANCE) return next();
   return next(new ForbiddenError('Profil perusahaan hanya dapat diubah oleh Finance, Company Admin, atau Super Admin.'));
 };
 
@@ -506,6 +506,241 @@ const requirePrivilegedCoreDelete = (req: Request, res: Response, next: NextFunc
 // Generic Core CRUD has no single module assignment. Destructive access is
 // therefore restricted to privileged active roles before record lookup.
 coreRouter.use(requirePrivilegedCoreDelete);
+/**
+ * GET route handler: `/companies/:id/backup`.
+ * Exports a JSON backup snapshot of a company and all company-scoped tables.
+ * Accessible by Super Admin (any company), Company Tenant (companies in own tenant),
+ * and Company Admin (own assigned company).
+ */
+coreRouter.get('/companies/:id/backup', authenticate, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const companyId = String(req.params.id || '').trim();
+    const user = req.user!;
+    const roles = user.roles || [];
+
+    if (!isSuperAdmin(roles) && !isCompanyTenant(roles) && !isCompanyAdmin(roles)) {
+      res.status(403).json({ detail: 'Hanya Super Admin, Admin Tenant, atau Admin Perusahaan yang dapat mengunduh backup.' });
+      return;
+    }
+
+    const company = await prisma.core_company.findUnique({ where: { id: companyId } });
+    if (!company) {
+      res.status(404).json({ detail: 'Perusahaan tidak ditemukan.' });
+      return;
+    }
+
+    if (isCompanyTenant(roles) && !isSuperAdmin(roles) && company.tenant_id !== user.tenant_id) {
+      res.status(403).json({ detail: 'Anda hanya dapat mencadangkan perusahaan di dalam tenant Anda.' });
+      return;
+    }
+    if (!isSuperAdmin(roles) && !isCompanyTenant(roles) && user.company_id !== company.id) {
+      res.status(403).json({ detail: 'Anda hanya dapat mencadangkan perusahaan yang ditugaskan kepada Anda.' });
+      return;
+    }
+
+    const tables = await prisma.$queryRawUnsafe<Array<{ table_name: string }>>(`
+      SELECT DISTINCT c.table_name
+      FROM information_schema.columns c
+      JOIN information_schema.tables t
+        ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+      WHERE c.table_schema = 'public'
+        AND t.table_type = 'BASE TABLE'
+        AND c.column_name = 'company_id'
+        AND c.table_name <> 'core_company'
+      ORDER BY c.table_name ASC
+    `);
+
+    const data: Record<string, unknown[]> = {};
+    let totalRecords = 0;
+
+    for (const { table_name } of tables) {
+      if (!/^[a-zA-Z0-9_]+$/.test(table_name)) continue;
+      try {
+        const rows = await prisma.$queryRawUnsafe<unknown[]>(
+          `SELECT * FROM "public"."${table_name}" WHERE "company_id" = $1`,
+          companyId,
+        );
+        if (rows.length > 0) {
+          data[table_name] = rows;
+          totalRecords += rows.length;
+        }
+      } catch {
+        // Lewati tabel yang tidak kompatibel
+      }
+    }
+
+    const safeCode = (company.company_code || company.id).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const dateTag = new Date().toISOString().slice(0, 10);
+    const payload = {
+      backup_version: '1.0',
+      exported_at: new Date().toISOString(),
+      exported_by: { id: user.id, email: user.email },
+      company,
+      summary: {
+        tables_with_data: Object.keys(data).length,
+        total_records: totalRecords,
+      },
+      data,
+    };
+
+    const jsonString = JSON.stringify(
+      payload,
+      (_key, value) => (typeof value === 'bigint' ? value.toString() : value),
+      2,
+    );
+
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="backup-${safeCode}-${dateTag}.json"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).send(jsonString);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * DELETE route handler: `/companies/:id`.
+ * Safely removes a company and its dependent company-scoped records inside a single
+ * PostgreSQL transaction so Super Admin can delete sandbox/unused companies cleanly
+ * without hitting P2003 foreign key constraint errors.
+ */
+coreRouter.delete('/companies/:id', authenticate, requireSuperuser, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const companyId = String(req.params.id || '').trim();
+    if (!companyId) {
+      res.status(400).json({ detail: 'ID perusahaan wajib diisi.' });
+      return;
+    }
+
+    const existing = await prisma.core_company.findUnique({
+      where: { id: companyId },
+      select: { id: true, legal_name: true, company_code: true },
+    });
+    if (!existing) {
+      res.status(404).json({ detail: 'Perusahaan tidak ditemukan.' });
+      return;
+    }
+
+    await prisma.$transaction(async (tx) => {
+      // 1. Kumpulkan seluruh kolom di schema public yang bernama company_id ATAU punya FK ke core_company
+      const directRefs = await tx.$queryRawUnsafe<Array<{ table_name: string; column_name: string }>>(`
+        SELECT DISTINCT table_name, column_name FROM (
+          SELECT c.table_name, c.column_name
+          FROM information_schema.columns c
+          JOIN information_schema.tables t
+            ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+          WHERE c.table_schema = 'public'
+            AND t.table_type = 'BASE TABLE'
+            AND c.column_name = 'company_id'
+            AND c.table_name <> 'core_company'
+          UNION
+          SELECT
+            cl.relname::text AS table_name,
+            att.attname::text AS column_name
+          FROM pg_constraint con
+          JOIN pg_class cl ON cl.oid = con.conrelid
+          JOIN pg_namespace ns ON ns.oid = cl.relnamespace
+          JOIN pg_class ref_cl ON ref_cl.oid = con.confrelid
+          JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = ANY(con.conkey)
+          WHERE con.contype = 'f'
+            AND ns.nspname = 'public'
+            AND ref_cl.relname = 'core_company'
+            AND cl.relname <> 'core_company'
+        ) refs
+      `);
+
+      // 2. Kumpulkan seluruh FK antar tabel di schema public agar tabel cucu (tanpa company_id) ikut dibersihkan
+      const allFks = await tx.$queryRawUnsafe<Array<{
+        child_table: string;
+        child_col: string;
+        parent_table: string;
+        parent_col: string;
+      }>>(`
+        SELECT
+          cl.relname::text AS child_table,
+          att.attname::text AS child_col,
+          ref_cl.relname::text AS parent_table,
+          ref_att.attname::text AS parent_col
+        FROM pg_constraint con
+        JOIN pg_class cl ON cl.oid = con.conrelid
+        JOIN pg_namespace ns ON ns.oid = cl.relnamespace
+        JOIN pg_class ref_cl ON ref_cl.oid = con.confrelid
+        JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = con.conkey[1]
+        JOIN pg_attribute ref_att ON ref_att.attrelid = con.confrelid AND ref_att.attnum = con.confkey[1]
+        WHERE con.contype = 'f'
+          AND ns.nspname = 'public'
+          AND array_length(con.conkey, 1) = 1
+      `);
+
+      const safeIdent = (s: string) => /^[a-zA-Z0-9_]+$/.test(s);
+      const remaining = new Map<string, { table_name: string; column_name: string }>();
+      for (const ref of directRefs) {
+        if (safeIdent(ref.table_name) && safeIdent(ref.column_name)) {
+          remaining.set(`${ref.table_name}.${ref.column_name}`, ref);
+        }
+      }
+
+      // 3. Hapus tabel cucu yang mereferensikan tabel induk ber-company_id, lalu hapus tabel induk secara multi-pass
+      for (let pass = 0; pass < 6 && remaining.size > 0; pass += 1) {
+        let progressed = false;
+        for (const [key, ref] of Array.from(remaining.entries())) {
+          // Bersihkan dulu tabel cucu (jika ada) yang menunjuk ke ref.table_name
+          const childFks = allFks.filter(
+            (fk) =>
+              fk.parent_table === ref.table_name &&
+              fk.child_table !== ref.table_name &&
+              safeIdent(fk.child_table) &&
+              safeIdent(fk.child_col) &&
+              safeIdent(fk.parent_col),
+          );
+          for (const fk of childFks) {
+            const spChild = `sp_c_${pass}_${fk.child_table}_${fk.child_col}`.slice(0, 60);
+            try {
+              await tx.$executeRawUnsafe(`SAVEPOINT "${spChild}"`);
+              await tx.$executeRawUnsafe(
+                `DELETE FROM "public"."${fk.child_table}"
+                 WHERE "${fk.child_col}" IN (
+                   SELECT "${fk.parent_col}" FROM "public"."${ref.table_name}" WHERE "${ref.column_name}" = $1
+                 )`,
+                companyId,
+              );
+              await tx.$executeRawUnsafe(`RELEASE SAVEPOINT "${spChild}"`);
+            } catch {
+              await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT "${spChild}"`);
+            }
+          }
+
+          const sp = `sp_d_${pass}_${ref.table_name}_${ref.column_name}`.slice(0, 60);
+          try {
+            await tx.$executeRawUnsafe(`SAVEPOINT "${sp}"`);
+            await tx.$executeRawUnsafe(
+              `DELETE FROM "public"."${ref.table_name}" WHERE "${ref.column_name}" = $1`,
+              companyId,
+            );
+            await tx.$executeRawUnsafe(`RELEASE SAVEPOINT "${sp}"`);
+            remaining.delete(key);
+            progressed = true;
+          } catch {
+            await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT "${sp}"`);
+          }
+        }
+        if (!progressed) break;
+      }
+
+      await tx.core_company.delete({ where: { id: companyId } });
+    });
+
+    res.status(200).json({
+      success: true,
+      deleted_id: existing.id,
+      company_code: existing.company_code,
+      legal_name: existing.legal_name,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 coreRouter.use('/companies', requireFinanceOrAdminForCompanyWrite, createCrudRouter({ modelName: 'core_company', searchFields: ['company_code', 'legal_name'] }));
 coreRouter.use('/tenants', requireSuperAdminForWrite, createCrudRouter({ modelName: 'core_tenant', searchFields: ['code', 'name'] }));
 coreRouter.use('/organizations', requireAdminForWrite, createCrudRouter({ modelName: 'core_organization', searchFields: ['organization_code', 'organization_name'] }));
