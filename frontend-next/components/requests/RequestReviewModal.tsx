@@ -1,3 +1,4 @@
+import { showConfirm } from "@/components/ui/GlobalDialogProvider";
 /**
  * File: frontend-next/components/requests/RequestReviewModal.tsx
  *
@@ -162,7 +163,7 @@ export function RequestReviewModal({ isOpen, onClose, request, canWrite = true, 
   const isOMLPJStage = request.status === "PENDING_LPJ_VERIFICATION" && isOMRole;
 
   const handleDeleteMeeting = async () => {
-    if (!window.confirm('Hapus meeting ini dari daftar?')) return;
+    if (!await showConfirm('Hapus meeting ini dari daftar?')) return;
     setLoading(true); setError('');
     try {
       await api.delete(`/api/v1/requests/${request.id}`);

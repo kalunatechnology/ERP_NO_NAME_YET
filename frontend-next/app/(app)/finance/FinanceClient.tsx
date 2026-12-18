@@ -1,3 +1,4 @@
+import { showConfirm } from "@/components/ui/GlobalDialogProvider";
 /**
  * File: frontend-next/app/(app)/finance/FinanceClient.tsx
  *
@@ -882,7 +883,7 @@ export default function FinanceClient() {
   });
 
   const handleDeleteReceipt = async (receiptId: string) => runFinanceAction(`receipt-delete:${receiptId}`, async () => {
-    if (!confirm("Apakah Anda yakin ingin membatalkan dan menghapus catatan penerimaan ini? Data mutasi draft akan dihapus.")) return;
+    if (!await showConfirm("Apakah Anda yakin ingin membatalkan dan menghapus catatan penerimaan ini? Data mutasi draft akan dihapus.")) return;
     setReceiptDeletingId(receiptId);
     const toastId = `receipt-delete-${receiptId}`;
     toast.loading("Menghapus catatan penerimaan...", { id: toastId });
@@ -4240,7 +4241,7 @@ function TabFundingProyek({
    * Integration/side effects: calls the referenced HTTP adapter and maps success/failure into component state.
    */
   const handleDeleteFunding = async (id: string | number) => {
-    if (!confirm("Apakah Anda yakin ingin menghapus pengajuan dana ini?")) return;
+    if (!await showConfirm("Apakah Anda yakin ingin menghapus pengajuan dana ini?")) return;
     try {
       await api.delete(`/api/v1/finance/project-fundings/${id}/`);
       toast.success("Pengajuan dana berhasil dihapus.");

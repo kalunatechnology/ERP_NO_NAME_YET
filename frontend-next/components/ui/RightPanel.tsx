@@ -1,4 +1,5 @@
 "use client";
+import { showPrompt } from "@/components/ui/GlobalDialogProvider";
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -132,7 +133,7 @@ export function RightPanel({ onToggleCollapse, isMobile = false, onClose }: Righ
   const handleRejectHandoff = async (e: React.MouseEvent, handoffId: string) => {
     e.stopPropagation();
     if (handoffActionId) return;
-    const reason = window.prompt("Masukkan alasan penolakan permintaan proyek ini:", "Belum siap dikerjakan / data belum lengkap");
+    const reason = await showPrompt("Masukkan alasan penolakan permintaan proyek ini:", "Belum siap dikerjakan / data belum lengkap");
     if (reason === null) return;
     setHandoffActionId(handoffId);
     try {

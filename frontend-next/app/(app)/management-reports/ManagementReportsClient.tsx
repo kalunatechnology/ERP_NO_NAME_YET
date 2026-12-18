@@ -1,4 +1,5 @@
 "use client";
+import { showConfirm } from "@/components/ui/GlobalDialogProvider";
 
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -152,7 +153,7 @@ export default function ManagementReportsClient() {
   }
 
   async function handleSubmit(reportId: string) {
-    if (!confirm("Kirim laporan ini ke Direksi? Snapshot data operasional terkini akan otomatis direkam.")) return;
+    if (!await showConfirm("Kirim laporan ini ke Direksi? Snapshot data operasional terkini akan otomatis direkam.")) return;
     try {
       await submitManagementReport(reportId);
       toast.success("Laporan berhasil dikirim ke Direksi.");
@@ -190,7 +191,7 @@ export default function ManagementReportsClient() {
   }
 
   async function handleArchive(reportId: string) {
-    if (!confirm("Arsipkan laporan ini?")) return;
+    if (!await showConfirm("Arsipkan laporan ini?")) return;
     try {
       await archiveManagementReport(reportId);
       toast.success("Laporan berhasil diarsipkan.");

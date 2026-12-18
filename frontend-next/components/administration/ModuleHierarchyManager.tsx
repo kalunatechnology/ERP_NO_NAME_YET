@@ -1,4 +1,5 @@
 "use client";
+import { showConfirm } from "@/components/ui/GlobalDialogProvider";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -307,7 +308,7 @@ export function ModuleHierarchyManager({
   const handleDeleteAssignment = async (id: string) => {
     const assignment = assignments.find((item) => item.id === id);
     const userName = assignment ? userMap.get(assignment.user_id) || assignment.user_id : "pengguna ini";
-    if (!window.confirm(`Cabut role ${assignment?.module_code || "modul"} dari ${userName}?`)) return;
+    if (!await showConfirm(`Cabut role ${assignment?.module_code || "modul"} dari ${userName}?`)) return;
     try {
       await api.delete(`/api/v1/accounts/module-assignments/${id}`, {
         headers: { "X-Company-ID": companyId },

@@ -1,3 +1,4 @@
+import { showConfirm } from "@/components/ui/GlobalDialogProvider";
 /**
  * File: frontend-next/app/(app)/crm/CrmClient.tsx
  *
@@ -809,7 +810,7 @@ function TabDeals({
  * Integration/side effects: updates only the React/browser state and callbacks explicitly referenced below.
  */
   const handleDelete = async (id: string | number) => {
-    if (!confirm("Apakah Anda yakin ingin menghapus/membatalkan opportunity ini?")) return;
+    if (!await showConfirm("Apakah Anda yakin ingin menghapus/membatalkan opportunity ini?")) return;
     try { 
       await deleteOpportunity(id); 
       toast.success("Opportunity berhasil dihapus/dibatalkan.");
@@ -1722,7 +1723,7 @@ function TabEstimate({ data, approvals, onRefresh, onNavigate, readOnly = false,
   };
 
   const handleDeleteQuotation = async (q: any) => {
-    if (!confirm(`Hapus quotation ${q.quotation_code || q.quotation_number || q.id}?`)) return;
+    if (!await showConfirm(`Hapus quotation ${q.quotation_code || q.quotation_number || q.id}?`)) return;
     try {
       await deleteQuotation(q.id);
       toast.success("Quotation berhasil dihapus.");
@@ -2090,7 +2091,7 @@ function TabEstimate({ data, approvals, onRefresh, onNavigate, readOnly = false,
                         <button
                           onClick={async () => {
                             if (isEstimateLocked && !canEditAll) return;
-                            if (!confirm(isEstimateLocked ? "Estimasi ini sudah menjadi quotation. Yakin tetap menghapus estimasi biaya ini?" : "Hapus estimasi biaya ini?")) return;
+                            if (!await showConfirm(isEstimateLocked ? "Estimasi ini sudah menjadi quotation. Yakin tetap menghapus estimasi biaya ini?" : "Hapus estimasi biaya ini?")) return;
                             try {
                               await deleteCostEstimate(e.id);
                               toast.success("Estimasi biaya berhasil dihapus.");
@@ -2621,7 +2622,7 @@ function TabTickets({ data, onRefresh, onPartyCreated, readOnly = false }: { dat
                     {!readOnly ? <div className="flex min-w-[240px] flex-wrap items-center gap-1.5">
                       {!resolved && <ActionBtn onClick={async () => { try { const result = await checkTicketWarrantyStatus(c.id); setWarrantyDetails(current => ({ ...current, [String(c.id)]: result })); toast.success(`Status garansi: ${result.warranty_status}. Periode dan riwayat servis ditampilkan.`); onRefresh(); } catch (e: any) { toast.error(e?.response?.data?.detail || "Pemeriksaan garansi gagal."); } }} label="Periksa garansi" small variant="ghost" />}
                       {c.warranty_status === "WARRANTY_ACTIVE" && !resolved && <ActionBtn onClick={async () => { try { await createServiceWorkOrder(c.id); toast.success("Work Order teknisi dibuat."); onRefresh(); } catch (e: any) { toast.error(e?.response?.data?.detail || "Gagal membuat Work Order."); } }} label="Buat Work Order" small />}
-                      <button onClick={async () => { if(!confirm("Hapus tiket?")) return; await deleteSupportTicket(c.id); toast.success("Dihapus."); onRefresh(); }} title="Hapus tiket" aria-label={`Hapus tiket ${c.subject || c.id}`} className="rounded-lg p-1.5 text-text-secondary hover:bg-red-50 hover:text-red-600"><Trash2 size={13} /></button>
+                      <button onClick={async () => { if(!await showConfirm("Hapus tiket?")) return; await deleteSupportTicket(c.id); toast.success("Dihapus."); onRefresh(); }} title="Hapus tiket" aria-label={`Hapus tiket ${c.subject || c.id}`} className="rounded-lg p-1.5 text-text-secondary hover:bg-red-50 hover:text-red-600"><Trash2 size={13} /></button>
                     </div> : <span className="text-xs italic text-text-secondary">{resolved ? "RESOLVED" : c.status || "OPEN"}</span>}
                   </td>
                 </tr>
@@ -2882,7 +2883,7 @@ function TabIncoming({
 
   const handleDeleteLead = async (lead: any) => {
     const customer = lead.customer_name || "Lead ini";
-    if (!window.confirm(`Hapus lead ${customer}? Spesifikasi dan estimasi yang belum menjadi penawaran akan ikut dihapus. Data customer dan riwayat percakapan tetap disimpan. Lead yang sudah menjadi Opportunity atau memiliki quotation tidak dapat dihapus.`)) return;
+    if (!await showConfirm(`Hapus lead ${customer}? Spesifikasi dan estimasi yang belum menjadi penawaran akan ikut dihapus. Data customer dan riwayat percakapan tetap disimpan. Lead yang sudah menjadi Opportunity atau memiliki quotation tidak dapat dihapus.`)) return;
     setSavingLeadId(String(lead.id));
     try {
       await deleteCustomerInquiry(lead.id);
@@ -4485,7 +4486,7 @@ export default function CrmClient() {
 
   const handleDeleteBrand = async (brand: { id: string; brand_code?: string; brand_name?: string }) => {
     const label = brand.brand_code ? `[${brand.brand_code}] ${brand.brand_name || ""}` : (brand.brand_name || brand.id);
-    if (!window.confirm(`Hapus Brand ${label}? Data CRM yang terkait akan tetap aman dan dilepas dari brand ini.`)) {
+    if (!await showConfirm(`Hapus Brand ${label}? Data CRM yang terkait akan tetap aman dan dilepas dari brand ini.`)) {
       return;
     }
     setDeletingBrandId(String(brand.id));

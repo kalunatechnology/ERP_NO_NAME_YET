@@ -20,6 +20,7 @@ import { assertNativeMarbotStorageReady } from '../marbot/brain/runtime.service'
 import { env } from '../../config/env';
 import { crmIntegrationAdminRouter } from '../crm/crm-integration.routes';
 import { crmWhatsAppAdminRouter } from '../crm/crm-whatsapp.routes';
+import { CentralDeletionService } from '../deletion/central-deletion.service';
 
 const requireFinanceOrAdminForCompanyWrite = (req: Request, _res: Response, next: NextFunction): void => {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
@@ -607,135 +608,26 @@ coreRouter.get('/companies/:id/backup', authenticate, async (req: Request, res: 
 coreRouter.delete('/companies/:id', authenticate, requireSuperuser, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const companyId = String(req.params.id || '').trim();
-    if (!companyId) {
-      res.status(400).json({ detail: 'ID perusahaan wajib diisi.' });
-      return;
-    }
-
-    const existing = await prisma.core_company.findUnique({
-      where: { id: companyId },
-      select: { id: true, legal_name: true, company_code: true },
-    });
-    if (!existing) {
-      res.status(404).json({ detail: 'Perusahaan tidak ditemukan.' });
-      return;
-    }
-
-    await prisma.$transaction(async (tx) => {
-      // 1. Kumpulkan seluruh kolom di schema public yang bernama company_id ATAU punya FK ke core_company
-      const directRefs = await tx.$queryRawUnsafe<Array<{ table_name: string; column_name: string }>>(`
-        SELECT DISTINCT table_name, column_name FROM (
-          SELECT c.table_name, c.column_name
-          FROM information_schema.columns c
-          JOIN information_schema.tables t
-            ON t.table_schema = c.table_schema AND t.table_name = c.table_name
-          WHERE c.table_schema = 'public'
-            AND t.table_type = 'BASE TABLE'
-            AND c.column_name = 'company_id'
-            AND c.table_name <> 'core_company'
-          UNION
-          SELECT
-            cl.relname::text AS table_name,
-            att.attname::text AS column_name
-          FROM pg_constraint con
-          JOIN pg_class cl ON cl.oid = con.conrelid
-          JOIN pg_namespace ns ON ns.oid = cl.relnamespace
-          JOIN pg_class ref_cl ON ref_cl.oid = con.confrelid
-          JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = ANY(con.conkey)
-          WHERE con.contype = 'f'
-            AND ns.nspname = 'public'
-            AND ref_cl.relname = 'core_company'
-            AND cl.relname <> 'core_company'
-        ) refs
-      `);
-
-      // 2. Kumpulkan seluruh FK antar tabel di schema public agar tabel cucu (tanpa company_id) ikut dibersihkan
-      const allFks = await tx.$queryRawUnsafe<Array<{
-        child_table: string;
-        child_col: string;
-        parent_table: string;
-        parent_col: string;
-      }>>(`
-        SELECT
-          cl.relname::text AS child_table,
-          att.attname::text AS child_col,
-          ref_cl.relname::text AS parent_table,
-          ref_att.attname::text AS parent_col
-        FROM pg_constraint con
-        JOIN pg_class cl ON cl.oid = con.conrelid
-        JOIN pg_namespace ns ON ns.oid = cl.relnamespace
-        JOIN pg_class ref_cl ON ref_cl.oid = con.confrelid
-        JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = con.conkey[1]
-        JOIN pg_attribute ref_att ON ref_att.attrelid = con.confrelid AND ref_att.attnum = con.confkey[1]
-        WHERE con.contype = 'f'
-          AND ns.nspname = 'public'
-          AND array_length(con.conkey, 1) = 1
-      `);
-
-      const safeIdent = (s: string) => /^[a-zA-Z0-9_]+$/.test(s);
-      const remaining = new Map<string, { table_name: string; column_name: string }>();
-      for (const ref of directRefs) {
-        if (safeIdent(ref.table_name) && safeIdent(ref.column_name)) {
-          remaining.set(`${ref.table_name}.${ref.column_name}`, ref);
-        }
-      }
-
-      // 3. Hapus tabel cucu yang mereferensikan tabel induk ber-company_id, lalu hapus tabel induk secara multi-pass
-      for (let pass = 0; pass < 6 && remaining.size > 0; pass += 1) {
-        let progressed = false;
-        for (const [key, ref] of Array.from(remaining.entries())) {
-          // Bersihkan dulu tabel cucu (jika ada) yang menunjuk ke ref.table_name
-          const childFks = allFks.filter(
-            (fk) =>
-              fk.parent_table === ref.table_name &&
-              fk.child_table !== ref.table_name &&
-              safeIdent(fk.child_table) &&
-              safeIdent(fk.child_col) &&
-              safeIdent(fk.parent_col),
-          );
-          for (const fk of childFks) {
-            const spChild = `sp_c_${pass}_${fk.child_table}_${fk.child_col}`.slice(0, 60);
-            try {
-              await tx.$executeRawUnsafe(`SAVEPOINT "${spChild}"`);
-              await tx.$executeRawUnsafe(
-                `DELETE FROM "public"."${fk.child_table}"
-                 WHERE "${fk.child_col}" IN (
-                   SELECT "${fk.parent_col}" FROM "public"."${ref.table_name}" WHERE "${ref.column_name}" = $1
-                 )`,
-                companyId,
-              );
-              await tx.$executeRawUnsafe(`RELEASE SAVEPOINT "${spChild}"`);
-            } catch {
-              await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT "${spChild}"`);
-            }
-          }
-
-          const sp = `sp_d_${pass}_${ref.table_name}_${ref.column_name}`.slice(0, 60);
-          try {
-            await tx.$executeRawUnsafe(`SAVEPOINT "${sp}"`);
-            await tx.$executeRawUnsafe(
-              `DELETE FROM "public"."${ref.table_name}" WHERE "${ref.column_name}" = $1`,
-              companyId,
-            );
-            await tx.$executeRawUnsafe(`RELEASE SAVEPOINT "${sp}"`);
-            remaining.delete(key);
-            progressed = true;
-          } catch {
-            await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT "${sp}"`);
-          }
-        }
-        if (!progressed) break;
-      }
-
-      await tx.core_company.delete({ where: { id: companyId } });
+    const result = await CentralDeletionService.deleteCompany({
+      companyId,
+      channel: 'STANDARD',
+      actor: {
+        id: String(req.user!.id),
+        email: String(req.user!.email || ''),
+        roles: [...(req.user!.roles || [])],
+        tenantId: req.user!.tenant_id ?? null,
+        companyId: req.user!.company_id ?? null,
+        ipAddress: String(req.ip || req.socket?.remoteAddress || ''),
+        userAgent: String(req.headers['user-agent'] || ''),
+      },
+      permissionVerified: 'SUPERUSER:CORE_COMPANY_DELETE',
+      reason: String(req.body?.reason || 'Deleted via /core/companies/:id').trim(),
+      confirmationCode: String(req.body?.confirmation_code || '').trim(),
+      requireConfirmation: false,
+      forceFinancialOverride: Boolean(req.body?.force_financial_override),
     });
 
-    res.status(200).json({
-      success: true,
-      deleted_id: existing.id,
-      company_code: existing.company_code,
-      legal_name: existing.legal_name,
-    });
+    res.status(200).json({ success: true, ...result });
   } catch (err) {
     next(err);
   }

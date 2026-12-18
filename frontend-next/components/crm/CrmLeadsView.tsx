@@ -1,4 +1,5 @@
 "use client";
+import { showConfirm } from "@/components/ui/GlobalDialogProvider";
 
 import React, { useMemo, useRef, useState } from "react";
 import {
@@ -584,7 +585,7 @@ export function CrmLeadsView({
   };
 
   const handleDeleteLead = async (lead: any) => {
-    if (!confirm(`Hapus Lead "${lead.subject || lead.customer_name}"?`)) return;
+    if (!await showConfirm(`Hapus Lead "${lead.subject || lead.customer_name}"?`)) return;
     try {
       await deleteCustomerInquiry(lead.id);
       toast.success("Lead berhasil dihapus.");

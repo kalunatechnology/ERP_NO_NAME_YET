@@ -16,6 +16,7 @@ import {
   Layers,
   Bot,
   Trash2,
+  AlertTriangle,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import api from "@/lib/api/axios";
@@ -69,6 +70,10 @@ export function TenantManagement({
   // MarBot modal states
   const [marbotModalOpen, setMarbotModalOpen] = useState(false);
   const [marbotTenant, setMarbotTenant] = useState<TenantItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<TenantItem | null>(null);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deleteReason, setDeleteReason] = useState("");
+  const [deleting, setDeleting] = useState(false);
 
   // Form states
   const [tenantCode, setTenantCode] = useState("");
@@ -388,20 +393,13 @@ export function TenantManagement({
                             <Pencil size={13} /> Edit
                           </button>
                           <button
-                            onClick={async () => {
+                            onClick={() => {
                               if (compCount > 0) {
                                 toast.error(`Tenant "${tenant.name}" masih memiliki ${compCount} perusahaan. Pindahkan atau hapus perusahaan terlebih dahulu.`);
                                 return;
                               }
-                              const confirmed = window.confirm(`Hapus tenant "${tenant.name}" (${tenant.code}) secara permanen?`);
-                              if (!confirmed) return;
-                              try {
-                                await api.delete(`/api/v1/core/tenants/${tenant.id}/`);
-                                toast.success(`Tenant "${tenant.name}" berhasil dihapus.`);
-                                await onRefresh();
-                              } catch (err: any) {
-                                toast.error(err?.response?.data?.detail || err?.response?.data?.error?.message || "Gagal menghapus tenant.");
-                              }
+                              setDeleteTarget(tenant);
+                              setDeleteConfirmText("");
                             }}
                             className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 transition hover:bg-red-100 cursor-pointer"
                             title="Hapus tenant"
@@ -582,6 +580,105 @@ export function TenantManagement({
         tenant={marbotTenant}
         onConfigSaved={onRefresh}
       />
+
+      {/* Modal Konfirmasi Hapus Tenant (Aman dengan Ketik Kode) */}
+      <Modal
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => {
+          if (deleting) return;
+          setDeleteTarget(null);
+          setDeleteConfirmText("");
+        }}
+        title="Konfirmasi Penghapusan Tenant"
+      >
+        {deleteTarget && (() => {
+          const expectedCode = (deleteTarget.code || deleteTarget.name || deleteTarget.id).trim();
+          const canConfirm = deleteConfirmText.trim() === expectedCode && deleteReason.trim().length >= 5;
+          return (
+            <div className="space-y-4">
+              <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs text-red-900">
+                <AlertTriangle size={18} className="mt-0.5 shrink-0 text-red-600" />
+                <div>
+                  <p className="font-bold">Tindakan Permanen &amp; Tidak Dapat Dibatalkan</p>
+                  <p className="mt-1 text-red-800">
+                    Anda akan menghapus tenant <strong>{deleteTarget.name}</strong>{" "}
+                    (<span className="font-mono font-bold">{deleteTarget.code}</span>) secara permanen dari sistem.
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#334155]">
+                  Alasan Penghapusan (wajib untuk Audit Log, min. 5 karakter):
+                </label>
+                <input
+                  type="text"
+                  value={deleteReason}
+                  onChange={(e) => setDeleteReason(e.target.value)}
+                  disabled={deleting}
+                  placeholder="Contoh: Pembersihan tenant sandbox"
+                  className="mt-1.5 h-10 w-full rounded-xl border border-[#CBD5E1] px-3 text-xs text-[#0F172A] outline-none focus:border-red-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#334155]">
+                  Ketik <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono font-bold text-red-700">{expectedCode}</span> untuk konfirmasi:
+                </label>
+                <input
+                  type="text"
+                  value={deleteConfirmText}
+                  onChange={(e) => setDeleteConfirmText(e.target.value)}
+                  disabled={deleting}
+                  placeholder={expectedCode}
+                  autoFocus
+                  className="mt-1.5 h-10 w-full rounded-xl border border-[#CBD5E1] px-3 font-mono text-sm text-[#0F172A] outline-none focus:border-red-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => {
+                    setDeleteTarget(null);
+                    setDeleteConfirmText("");
+                  }}
+                  className="rounded-xl border border-[#E2E8F0] px-4 py-2 text-xs font-semibold text-[#475569] hover:bg-[#F8FAFC] cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={!canConfirm || deleting}
+                  onClick={async () => {
+                    setDeleting(true);
+                    try {
+                      await api.post(`/api/v1/admin/deletions/tenants/${deleteTarget.id}`, {
+                        confirmation_code: deleteConfirmText.trim(),
+                        reason: deleteReason.trim(),
+                      });
+                      toast.success(`Tenant "${deleteTarget.name}" berhasil dihapus & tercatat di Audit Log.`);
+                      setDeleteTarget(null);
+                      setDeleteConfirmText("");
+                      setDeleteReason("");
+                      await onRefresh();
+                    } catch (err: any) {
+                      toast.error(err?.response?.data?.detail || err?.response?.data?.error?.message || "Gagal menghapus tenant.");
+                    } finally {
+                      setDeleting(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
+                >
+                  <Trash2 size={14} />
+                  {deleting ? "Menghapus..." : "Hapus Permanen"}
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
     </div>
   );
 }

@@ -1,4 +1,5 @@
 "use client";
+import { showConfirm, showPrompt } from "@/components/ui/GlobalDialogProvider";
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -230,8 +231,8 @@ export default function RequestsClient(){
   }
 
   async function cancelRequest(request: NonMeetingRequest) {
-    if (!window.confirm(`Batalkan request ${request.request_number}? Request yang sudah disetujui akan menunggu persetujuan HR Tier 1.`)) return;
-    const reason = window.prompt('Alasan pembatalan (opsional):')?.trim() || '';
+    if (!await showConfirm(`Batalkan request ${request.request_number}? Request yang sudah disetujui akan menunggu persetujuan HR Tier 1.`)) return;
+    const reason = (await showPrompt('Alasan pembatalan (opsional):'))?.trim() || '';
     setCancelActionBusyId(request.id);
     try {
       const result = await requestApi.cancelRequest(request.id, reason);
@@ -333,7 +334,7 @@ export default function RequestsClient(){
     }
   }
   async function deleteMeeting(meetingId:string){
-    if(!canDeleteMeeting||!window.confirm('Hapus meeting ini dari daftar?'))return;
+    if(!canDeleteMeeting||!await showConfirm('Hapus meeting ini dari daftar?'))return;
     setBusy(true);
     try{
       await requestApi.deleteMeeting(meetingId);

@@ -13,6 +13,7 @@ import { AuthProvider } from "@/contexts/AuthContext";
 import { LanguageProvider } from "@/lib/i18n/LanguageContext";
 import { getServerLocale } from "@/lib/i18n/server";
 import { Toaster } from "react-hot-toast";
+import { GlobalDialogProvider } from "@/components/ui/GlobalDialogProvider";
 
 export const metadata: Metadata = {
   title: {
@@ -46,6 +47,7 @@ export default async function RootLayout({
         <LanguageProvider initialLocale={initialLocale}>
           <AuthProvider>
             {children}
+            <GlobalDialogProvider />
             <Toaster
               position="top-right"
               toastOptions={{

@@ -1,4 +1,5 @@
 "use client";
+import { showConfirm } from "@/components/ui/GlobalDialogProvider";
 
 import { useState, useEffect, useMemo, useCallback, useDeferredValue, useRef } from "react";
 import { cn, getStatusColor, localDateKey, normalizeDateKey } from "@/lib/utils";
@@ -863,7 +864,7 @@ export default function TasksClient() {
 
   const handleDeleteDaily = async (task: DailyTask) => {
     if (String(task.owner_id ?? "") !== String(user?.id)) return;
-    if (!confirm(`Hapus Daily Task "${task.title || task.activity_input}"?`)) return;
+    if (!await showConfirm(`Hapus Daily Task "${task.title || task.activity_input}"?`)) return;
     try {
       await deleteDailyTask(task.id);
       toast.success("Daily Task dihapus.");

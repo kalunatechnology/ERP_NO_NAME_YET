@@ -1,3 +1,4 @@
+import { showConfirm, showPrompt } from "@/components/ui/GlobalDialogProvider";
 /**
  * File: frontend-next/app/(app)/projects/ProjectsClient.tsx
  *
@@ -630,7 +631,7 @@ export default function ProjectsClient() {
 
   const handleRejectCrmHandoff = async (handoffId: string) => {
     if (handoffActionId) return;
-    const reason = window.prompt("Masukkan alasan penolakan permintaan proyek ini:", "Belum siap dikerjakan / data belum lengkap");
+    const reason = await showPrompt("Masukkan alasan penolakan permintaan proyek ini:", "Belum siap dikerjakan / data belum lengkap");
     if (reason === null) return;
     setHandoffActionId(handoffId);
     try {
@@ -695,7 +696,7 @@ export default function ProjectsClient() {
   };
 
   const handleDeleteProjectResource = async (resource: ProjectResourceDocument) => {
-    if (!selectedProject || !confirm(`Hapus resource "${resource.name}" dari proyek ini?`)) return;
+    if (!selectedProject || !await showConfirm(`Hapus resource "${resource.name}" dari proyek ini?`)) return;
     try {
       await deleteProjectResource(selectedProject.id, resource.id);
       setProjectResources((items) => items.filter((item) => item.id !== resource.id));
@@ -1133,7 +1134,7 @@ export default function ProjectsClient() {
 
   const handleRevokeSupervisor = async () => {
     if (!selectedId || !selectedAuthority?.can_delegate_supervisor || !projectSupervisor) return;
-    if (!confirm(`Cabut Project Supervisor ${projectSupervisor.full_name}?`)) return;
+    if (!await showConfirm(`Cabut Project Supervisor ${projectSupervisor.full_name}?`)) return;
     setSupervisorSaving(true);
     try {
       const prevSpvDeptId = projectSupervisor.department_id;
@@ -1810,7 +1811,7 @@ export default function ProjectsClient() {
  */
   const handleDeleteProject = async () => {
     if (!selectedProject) return;
-    if (!confirm(`Hapus proyek "${selectedProject.project_name}" beserta seluruh paket kerja WBS?`)) return;
+    if (!await showConfirm(`Hapus proyek "${selectedProject.project_name}" beserta seluruh paket kerja WBS?`)) return;
     try {
       await deleteProject(selectedProject.id);
       toast.success("Proyek berhasil dihapus.");
@@ -2555,7 +2556,7 @@ export default function ProjectsClient() {
               );
               return;
             }
-            if (!confirm(`Hapus Main Task "${name}"? Tindakan ini tidak dapat dibatalkan.`)) return;
+            if (!await showConfirm(`Hapus Main Task "${name}"? Tindakan ini tidak dapat dibatalkan.`)) return;
             try {
               await deleteMainTask(mainId);
               toast.success("Main Task dihapus");
@@ -2593,7 +2594,7 @@ export default function ProjectsClient() {
               );
               return;
             }
-            if (!confirm(`Hapus Target Mingguan #${weekNum}? Tindakan ini tidak dapat dibatalkan.`)) return;
+            if (!await showConfirm(`Hapus Target Mingguan #${weekNum}? Tindakan ini tidak dapat dibatalkan.`)) return;
             try {
               await deleteWeeklyTask(weeklyId);
               toast.success("Weekly Task dihapus");
@@ -2630,7 +2631,7 @@ export default function ProjectsClient() {
             setIsTransferModalOpen(true);
           }}
           onDeleteDailyTask={async (dailyId, title) => {
-            if (!confirm(`Hapus aktivitas "${title}"? Tindakan ini tidak dapat dibatalkan.`)) return;
+            if (!await showConfirm(`Hapus aktivitas "${title}"? Tindakan ini tidak dapat dibatalkan.`)) return;
             try {
               await deleteDailyTask(dailyId);
               toast.success("Aktivitas harian dihapus");
@@ -2860,7 +2861,7 @@ export default function ProjectsClient() {
                                 </button>
                               )}
                               {isDailyOwner && <button type="button" onClick={async () => {
-                                if (!confirm(`Hapus Daily Task "${daily.title || daily.activity_input}"?`)) return;
+                                if (!await showConfirm(`Hapus Daily Task "${daily.title || daily.activity_input}"?`)) return;
                                 try { await deleteDailyTask(daily.id); toast.success("Daily Task dihapus."); await fetchProjects(true); }
                                 catch (error) { toast.error(getApiErrorDetail(error, "Gagal menghapus Daily Task.")); }
                               }} className="p-1 rounded text-text-secondary hover:text-red-600" title="Hapus Daily Task"><Trash2 size={12} /></button>}

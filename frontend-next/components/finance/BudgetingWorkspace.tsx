@@ -1,4 +1,5 @@
 "use client";
+import { showConfirm } from "@/components/ui/GlobalDialogProvider";
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -505,7 +506,7 @@ export function BudgetingWorkspace({ canOperate = false }: { canOperate?: boolea
   };
 
   const deleteDraftPlan = async (planId: string) => {
-    if (!window.confirm("Hapus Budget Plan draft ini? Tindakan ini tidak dapat dibatalkan."))
+    if (!await showConfirm("Hapus Budget Plan draft ini? Tindakan ini tidak dapat dibatalkan."))
       return;
     return runOnce(`delete-plan:${planId}`, async () => {
       setBusy(true);

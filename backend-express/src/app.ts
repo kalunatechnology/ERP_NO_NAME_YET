@@ -30,6 +30,7 @@ import { errorHandler } from './middlewares/error.middleware';
 import { enforceTransactionIdempotency } from './middlewares/idempotency.middleware';
 import { noStoreMiddleware } from './utils/session-cookie';
 import { governanceRouter, publicGovernanceRouter } from './modules/governance/governance.routes';
+import { adminDeletionRouter } from './modules/deletion/admin-deletion.routes';
 import { notFound } from './middlewares/not-found.middleware';
 import { normalizeRequestPath } from './middlewares/path-normalization.middleware';
 
@@ -290,6 +291,7 @@ export function createApp(): Express {
   apiV1.use('/commands', commandsRouter);
   apiV1.use('/dashboard', dashboardRouter);
   apiV1.use('/governance', noStoreMiddleware, governanceRouter);
+  apiV1.use('/admin/deletions', noStoreMiddleware, adminDeletionRouter);
 
   app.use('/api/v1', apiV1);
   app.use(

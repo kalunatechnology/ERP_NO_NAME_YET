@@ -1,3 +1,4 @@
+import { showConfirm } from "@/components/ui/GlobalDialogProvider";
 /**
  * File: frontend-next/components/administration/MarbotConfigModal.tsx
  *
@@ -218,7 +219,7 @@ export function MarbotConfigModal({
 
   const handleDelete = async () => {
     if (!tenant) return;
-    if (!confirm(`Hapus konfigurasi Marka Plus untuk tenant ${tenant.name}? Chatbot tidak akan dapat digunakan oleh entitas di tenant ini.`)) {
+    if (!await showConfirm(`Hapus konfigurasi Marka Plus untuk tenant ${tenant.name}? Chatbot tidak akan dapat digunakan oleh entitas di tenant ini.`)) {
       return;
     }
 

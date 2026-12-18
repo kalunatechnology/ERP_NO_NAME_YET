@@ -1,3 +1,4 @@
+import { showConfirm } from "@/components/ui/GlobalDialogProvider";
 /**
  * File: frontend-next/components/chatbot/ChatbotDrawer.tsx
  *
@@ -605,7 +606,7 @@ export function ChatbotDrawer({ isOpen, onClose, currentUser }: ChatbotDrawerPro
                 {msg.action && !msg.actionState && (
                   <button type="button" disabled={isStreaming || loadingHistory} className="self-start rounded-lg bg-[#0876CD] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
                     onClick={async () => {
-                      if (!window.confirm('Simpan usulan ini ke ERP sesuai field yang ditampilkan?')) return;
+                      if (!await showConfirm('Simpan usulan ini ke ERP sesuai field yang ditampilkan?')) return;
                       setMessages(prev => prev.map(item => item.id === msg.id ? { ...item, actionState: 'running' } : item));
                       try {
                         const result = await executeMarbotAction(msg.action!);

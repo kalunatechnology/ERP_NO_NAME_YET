@@ -80,6 +80,7 @@ export function CompanyManagement({
   const [selectedCompany, setSelectedCompany] = useState<CompanyDetail | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<CompanyDetail | null>(null);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deleteReason, setDeleteReason] = useState("");
   const [deleteAcknowledged, setDeleteAcknowledged] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [backingUpId, setBackingUpId] = useState<string | null>(null);
@@ -847,7 +848,7 @@ export function CompanyManagement({
       >
         {deleteTarget && (() => {
           const expectedCode = (deleteTarget.company_code || deleteTarget.legal_name || deleteTarget.name || deleteTarget.id).trim();
-          const canConfirm = deleteAcknowledged && deleteConfirmText.trim() === expectedCode;
+          const canConfirm = deleteAcknowledged && deleteConfirmText.trim() === expectedCode && deleteReason.trim().length >= 5;
           return (
             <div className="space-y-4">
               <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-900 space-y-2">
@@ -905,6 +906,20 @@ export function CompanyManagement({
 
               <div>
                 <label className="block text-xs font-semibold text-[#334155]">
+                  Alasan Penghapusan (wajib untuk Immutable Audit Log, min. 5 karakter):
+                </label>
+                <input
+                  type="text"
+                  value={deleteReason}
+                  onChange={(e) => setDeleteReason(e.target.value)}
+                  disabled={deleting}
+                  placeholder="Contoh: Pembersihan entitas QA sandbox tidak terpakai"
+                  className="mt-1.5 h-10 w-full rounded-xl border border-[#CBD5E1] px-3 text-xs text-[#0F172A] outline-none focus:border-red-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#334155]">
                   Untuk melanjutkan, ketik kode perusahaan{" "}
                   <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono font-bold text-red-700">{expectedCode}</span>{" "}
                   di bawah ini:
@@ -940,10 +955,14 @@ export function CompanyManagement({
                     setDeleting(true);
                     try {
                       const label = deleteTarget.legal_name || deleteTarget.name || expectedCode;
-                      await api.delete(`/api/v1/core/companies/${deleteTarget.id}/`);
-                      toast.success(`Perusahaan "${label}" beserta seluruh datanya berhasil dihapus permanen.`);
+                      await api.post(`/api/v1/admin/deletions/companies/${deleteTarget.id}`, {
+                        confirmation_code: deleteConfirmText.trim(),
+                        reason: deleteReason.trim(),
+                      });
+                      toast.success(`Perusahaan "${label}" beserta seluruh datanya berhasil dihapus permanen & tercatat di Audit Log.`);
                       setDeleteTarget(null);
                       setDeleteConfirmText("");
+                      setDeleteReason("");
                       setDeleteAcknowledged(false);
                       await onRefresh();
                       await refreshProfile();

@@ -1,3 +1,4 @@
+import { showConfirm } from "@/components/ui/GlobalDialogProvider";
 /**
  * Company access administration workspace.
  *
@@ -379,7 +380,7 @@ export function AccessAdministration() {
   async function revokeLegacyAccountRole(role: { raw_role_code: string; role_name: string }) {
     if (!selectedUserId || !contextCompany) return;
     const targetName = selectedUser?.full_name || selectedUser?.email || "user ini";
-    const confirmed = window.confirm(
+    const confirmed = await showConfirm(
       `Cabut role legacy ${role.role_name} dari ${targetName}? Penugasan role pada masing-masing modul tidak ikut dihapus.`,
     );
     if (!confirmed) return;
