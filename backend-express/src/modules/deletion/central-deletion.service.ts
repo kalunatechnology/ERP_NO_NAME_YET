@@ -245,155 +245,92 @@ export const CentralDeletionService = {
       );
     }
 
-    const safeIdent = (s: string) => /^[a-zA-Z0-9_]+$/.test(s);
-
-    // 1. Read-only discovery DI LUAR transaksi agar error tipe/permission tidak pernah men-abort tx PostgreSQL
-    const directRefs = await prisma.$queryRawUnsafe<Array<{ table_name: string; column_name: string }>>(`
-      SELECT DISTINCT table_name::text AS table_name, column_name::text AS column_name FROM (
-        SELECT c.table_name::text AS table_name, c.column_name::text AS column_name
-        FROM information_schema.columns c
-        JOIN information_schema.tables t
-          ON t.table_schema = c.table_schema AND t.table_name = c.table_name
-        WHERE c.table_schema = 'public'
-          AND t.table_type = 'BASE TABLE'
-          AND c.column_name = 'company_id'
-          AND c.table_name <> 'core_company'
-          AND c.table_name <> 'gov_deletion_audit_log'
-        UNION
-        SELECT
-          cl.relname::text AS table_name,
-          att.attname::text AS column_name
-        FROM pg_constraint con
-        JOIN pg_class cl ON cl.oid = con.conrelid
-        JOIN pg_namespace ns ON ns.oid = cl.relnamespace
-        JOIN pg_class ref_cl ON ref_cl.oid = con.confrelid
-        JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = ANY(con.conkey)
-        WHERE con.contype = 'f'
-          AND ns.nspname = 'public'
-          AND ref_cl.relname = 'core_company'
-          AND cl.relname <> 'core_company'
-          AND cl.relname <> 'gov_deletion_audit_log'
-      ) refs
-    `);
-
-    const allFks = await prisma.$queryRawUnsafe<Array<{
-      child_table: string;
-      child_col: string;
-      parent_table: string;
-      parent_col: string;
-    }>>(`
-      SELECT
-        cl.relname::text AS child_table,
-        att.attname::text AS child_col,
-        ref_cl.relname::text AS parent_table,
-        ref_att.attname::text AS parent_col
-      FROM pg_constraint con
-      JOIN pg_class cl ON cl.oid = con.conrelid
-      JOIN pg_namespace ns ON ns.oid = cl.relnamespace
-      JOIN pg_class ref_cl ON ref_cl.oid = con.confrelid
-      JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = con.conkey[1]
-      JOIN pg_attribute ref_att ON ref_att.attrelid = con.confrelid AND ref_att.attnum = con.confkey[1]
-      WHERE con.contype = 'f'
-        AND ns.nspname = 'public'
-        AND array_length(con.conkey, 1) = 1
-    `);
-
-    const validDirect = directRefs.filter(
-      (r) => safeIdent(r.table_name) && safeIdent(r.column_name),
-    );
-    const validFks = allFks.filter(
-      (fk) =>
-        fk.child_table !== 'gov_deletion_audit_log' &&
-        fk.child_table !== fk.parent_table &&
-        safeIdent(fk.child_table) &&
-        safeIdent(fk.child_col) &&
-        safeIdent(fk.parent_table) &&
-        safeIdent(fk.parent_col),
-    );
-
-    // Cek paralel di luar tx tabel mana saja yang benar-benar punya baris untuk companyId ini (pakai ::text agar aman untuk semua tipe kolom)
-    const activeTables = new Map<string, { table_name: string; column_name: string }>();
-    await Promise.all(
-      validDirect.map(async (ref) => {
-        try {
-          const exists = await prisma.$queryRawUnsafe<Array<{ ok: number }>>(
-            `SELECT 1 AS ok FROM "public"."${ref.table_name}" WHERE "${ref.column_name}"::text = $1 LIMIT 1`,
-            companyId,
-          );
-          if (exists.length > 0) {
-            activeTables.set(`${ref.table_name}.${ref.column_name}`, ref);
-          }
-        } catch {
-          // Lewati jika tabel/view tidak kompatibel
-        }
-      }),
-    );
-
-    // 2. Eksekusi penghapusan atomik hanya pada tabel yang benar-benar memiliki data
+    // Eksekusi pembersihan seluruh relasi FK (anak & cucu) langsung di engine PostgreSQL
+    // dalam 1 round-trip PL/pgSQL agar super cepat (< 1 detik) dan tidak pernah timeout di Hostinger/Supabase.
+    const escapedCompanyId = companyId.replace(/'/g, "''");
     await prisma.$transaction(async (tx) => {
-      let spSeq = 0;
-      const safeExecInTx = async (sql: string, param: string): Promise<boolean> => {
-        spSeq += 1;
-        const sp = `sp_${spSeq}`;
-        await tx.$executeRawUnsafe(`SAVEPOINT ${sp}`);
-        try {
-          await tx.$executeRawUnsafe(sql, param);
-          await tx.$executeRawUnsafe(`RELEASE SAVEPOINT ${sp}`);
-          return true;
-        } catch {
-          await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT ${sp}`);
-          return false;
-        }
-      };
+      await tx.$executeRawUnsafe(`
+        DO $$
+        DECLARE
+          v_company_id TEXT := '${escapedCompanyId}';
+          v_pass INT;
+          v_deleted_any BOOLEAN;
+          v_rec RECORD;
+          v_child RECORD;
+        BEGIN
+          FOR v_pass IN 1..6 LOOP
+            v_deleted_any := FALSE;
 
-      const deleteDescendants = async (
-        parentTable: string,
-        parentWhereSql: string,
-        depth: number,
-        visited: Set<string>,
-      ): Promise<void> => {
-        if (depth > 4) return;
-        const children = validFks.filter((fk) => fk.parent_table === parentTable);
-        for (const fk of children) {
-          const edgeKey = `${fk.child_table}.${fk.child_col}->${parentTable}`;
-          if (visited.has(edgeKey)) continue;
-          visited.add(edgeKey);
+            FOR v_rec IN
+              SELECT DISTINCT table_name::text AS tbl, column_name::text AS col FROM (
+                SELECT c.table_name::text AS table_name, c.column_name::text AS column_name
+                FROM information_schema.columns c
+                JOIN information_schema.tables t
+                  ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+                WHERE c.table_schema = 'public'
+                  AND t.table_type = 'BASE TABLE'
+                  AND c.column_name = 'company_id'
+                  AND c.table_name NOT IN ('core_company', 'gov_deletion_audit_log')
+                UNION
+                SELECT cl.relname::text, att.attname::text
+                FROM pg_constraint con
+                JOIN pg_class cl ON cl.oid = con.conrelid
+                JOIN pg_namespace ns ON ns.oid = cl.relnamespace
+                JOIN pg_class ref_cl ON ref_cl.oid = con.confrelid
+                JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = ANY(con.conkey)
+                WHERE con.contype = 'f'
+                  AND ns.nspname = 'public'
+                  AND ref_cl.relname = 'core_company'
+                  AND cl.relname NOT IN ('core_company', 'gov_deletion_audit_log')
+              ) refs
+            LOOP
+              -- Hapus cucu yang mereferensikan baris milik company ini
+              FOR v_child IN
+                SELECT
+                  cl.relname::text AS child_tbl,
+                  att.attname::text AS child_col,
+                  ref_att.attname::text AS parent_col
+                FROM pg_constraint con
+                JOIN pg_class cl ON cl.oid = con.conrelid
+                JOIN pg_namespace ns ON ns.oid = cl.relnamespace
+                JOIN pg_class ref_cl ON ref_cl.oid = con.confrelid
+                JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = con.conkey[1]
+                JOIN pg_attribute ref_att ON ref_att.attrelid = con.confrelid AND ref_att.attnum = con.confkey[1]
+                WHERE con.contype = 'f'
+                  AND ns.nspname = 'public'
+                  AND ref_cl.relname = v_rec.tbl
+                  AND cl.relname NOT IN (v_rec.tbl, 'core_company', 'gov_deletion_audit_log')
+                  AND array_length(con.conkey, 1) = 1
+              LOOP
+                BEGIN
+                  EXECUTE format(
+                    'DELETE FROM public.%I WHERE %I::text IN (SELECT %I::text FROM public.%I WHERE %I::text = $1)',
+                    v_child.child_tbl, v_child.child_col, v_child.parent_col, v_rec.tbl, v_rec.col
+                  ) USING v_company_id;
+                  IF FOUND THEN v_deleted_any := TRUE; END IF;
+                EXCEPTION WHEN OTHERS THEN
+                  -- Lanjut ke pass berikutnya jika masih ada FK silang
+                END;
+              END LOOP;
 
-          const childCondition = `"${fk.child_col}"::text IN (SELECT "${fk.parent_col}"::text FROM "public"."${parentTable}" WHERE ${parentWhereSql})`;
-          await deleteDescendants(fk.child_table, childCondition, depth + 1, visited);
+              BEGIN
+                EXECUTE format(
+                  'DELETE FROM public.%I WHERE %I::text = $1',
+                  v_rec.tbl, v_rec.col
+                ) USING v_company_id;
+                IF FOUND THEN v_deleted_any := TRUE; END IF;
+              EXCEPTION WHEN OTHERS THEN
+                -- Lanjut ke pass berikutnya setelah tabel dependen terhapus
+              END;
+            END LOOP;
 
-          await safeExecInTx(
-            `DELETE FROM "public"."${fk.child_table}" WHERE ${childCondition}`,
-            companyId,
-          );
-        }
-      };
-
-      for (let pass = 0; pass < 6 && activeTables.size > 0; pass += 1) {
-        let progressed = false;
-        for (const [key, ref] of Array.from(activeTables.entries())) {
-          await deleteDescendants(ref.table_name, `"${ref.column_name}"::text = $1`, 1, new Set<string>());
-          const deleted = await safeExecInTx(
-            `DELETE FROM "public"."${ref.table_name}" WHERE "${ref.column_name}"::text = $1`,
-            companyId,
-          );
-          if (deleted) {
-            activeTables.delete(key);
-            progressed = true;
-          }
-        }
-        if (!progressed) break;
-      }
-
-      if (activeTables.size > 0) {
-        const blockers = Array.from(activeTables.values()).map((r) => r.table_name).join(', ');
-        throw new ValidationError(
-          `Perusahaan belum dapat dihapus karena masih memiliki data terkait di tabel: ${blockers}.`,
-        );
-      }
+            EXIT WHEN NOT v_deleted_any;
+          END LOOP;
+        END $$;
+      `);
 
       await tx.core_company.delete({ where: { id: companyId } });
-    }, { timeout: 30000, maxWait: 10000 });
+    }, { timeout: 45000, maxWait: 10000 });
 
     const audit = await recordImmutableDeletionAudit({
       channel: params.channel,

@@ -21,6 +21,7 @@ import {
   ShieldAlert,
   Trash2,
   Download,
+  Loader2,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import api from "@/lib/api/axios";
@@ -935,6 +936,18 @@ export function CompanyManagement({
                 />
               </div>
 
+              {deleting && (
+                <div className="flex items-start gap-3 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] p-3.5 text-xs text-[#1E3A8A]">
+                  <Loader2 size={18} className="mt-0.5 shrink-0 animate-spin text-[#0876CD]" />
+                  <div>
+                    <p className="font-bold">Sedang Membersihkan Data &amp; Relasi Perusahaan...</p>
+                    <p className="mt-0.5 text-[11px] text-[#334155]">
+                      Sistem sedang menghapus data terkait dan mencatat Immutable Audit Log secara aman. Mohon tunggu dan jangan tutup halaman ini.
+                    </p>
+                  </div>
+                </div>
+              )}
+
               <div className="flex items-center justify-end gap-2.5 pt-2">
                 <button
                   type="button"
@@ -955,10 +968,14 @@ export function CompanyManagement({
                     setDeleting(true);
                     try {
                       const label = deleteTarget.legal_name || deleteTarget.name || expectedCode;
-                      await api.post(`/api/v1/admin/deletions/companies/${deleteTarget.id}`, {
-                        confirmation_code: deleteConfirmText.trim(),
-                        reason: deleteReason.trim(),
-                      });
+                      await api.post(
+                        `/api/v1/admin/deletions/companies/${deleteTarget.id}`,
+                        {
+                          confirmation_code: deleteConfirmText.trim(),
+                          reason: deleteReason.trim(),
+                        },
+                        { timeout: 60000 },
+                      );
                       toast.success(`Perusahaan "${label}" beserta seluruh datanya berhasil dihapus permanen & tercatat di Audit Log.`);
                       setDeleteTarget(null);
                       setDeleteConfirmText("");
@@ -978,8 +995,8 @@ export function CompanyManagement({
                   }}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
                 >
-                  <Trash2 size={14} />
-                  {deleting ? "Menghapus Permanen..." : "Saya Paham, Hapus Permanen"}
+                  {deleting ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
+                  {deleting ? "Membersihkan Data..." : "Saya Paham, Hapus Permanen"}
                 </button>
               </div>
             </div>

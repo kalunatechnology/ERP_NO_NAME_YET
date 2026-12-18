@@ -678,6 +678,7 @@ export function canAccessNotificationTarget(
 }
 
 export async function fetchPendingCrmHandoffs(access?: FrontendAccessContext): Promise<PendingCrmHandoffItem[]> {
+  if (access?.isSuperAdmin) return [];
   if (access && !canSeeProjectHandoffAlerts(access)) return [];
   try {
     const response = await api.get("/api/v1/projects/crm-handoffs");
@@ -749,11 +750,12 @@ export interface RealInventoryCheckData {
  */
 export async function fetchRealAlertsList(access: FrontendAccessContext = {}): Promise<RealAlertItem[]> {
   try {
-    const canReadProjects = canRequestApi("/api/v1/projects/projects/", access)
+    const isSuper = Boolean(access?.isSuperAdmin);
+    const canReadProjects = !isSuper && canRequestApi("/api/v1/projects/projects/", access)
       && canAccessRoute({ pathname: "/projects", ...access });
-    const canReadFinance = canRequestApi("/api/v1/finance/project-cost-entries/", access)
+    const canReadFinance = !isSuper && canRequestApi("/api/v1/finance/project-cost-entries/", access)
       && canAccessRoute({ pathname: "/finance", ...access });
-    const canReadCrm = canRequestApi("/api/v1/crm/opportunities/", access)
+    const canReadCrm = !isSuper && canRequestApi("/api/v1/crm/opportunities/", access)
       && canAccessRoute({ pathname: "/crm", ...access });
     const emptyResponse = () => Promise.resolve({ data: [], skipped: true });
     let attemptedSources = 1;
@@ -767,7 +769,7 @@ export async function fetchRealAlertsList(access: FrontendAccessContext = {}): P
       try { const response = await api.get("/api/v1/core/sidebar-feed"); successfulSources += 1; return response; }
       catch { return { data: { notifications: [], activities: [] }, failed: true }; }
     };
-    const canSeeHandoffs = canSeeProjectHandoffAlerts(access);
+    const canSeeHandoffs = !isSuper && canSeeProjectHandoffAlerts(access);
     const [feedRes, projectsRes, costRes, oppsRes, handoffs] = await Promise.all([
       feedGet(),
       canReadProjects ? sourceGet("/api/v1/projects/projects/?page_size=10") : emptyResponse(),
