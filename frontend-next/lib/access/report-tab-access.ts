@@ -3,6 +3,7 @@ import { canRequestApi, FrontendAccessContext } from "./module-contract";
 
 const ROLE_REPORT_TABS: Record<UserRoleType, readonly string[]> = {
   super_admin: ["executive", "periodic", "attendance"],
+  company_tenant: ["executive", "periodic", "attendance"],
   company_admin: ["executive", "periodic", "attendance"],
   executive: ["executive", "project-pnl", "periodic", "attendance"],
   pm: ["executive", "project-pnl", "journals", "periodic", "attendance"],

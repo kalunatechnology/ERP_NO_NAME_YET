@@ -17,6 +17,7 @@ datasource db {
 
 enum RoleCode {
   SUPER_ADMIN         @map("ROLE-SUPER-ADMIN")
+  COMPANY_TENANT      @map("ROLE-COMPANY-TENANT")
   COMPANY_ADMIN       @map("ROLE-COMPANY-ADMIN")
   DIRECTOR            @map("ROLE-DIRECTOR")
   OPERATIONAL_MANAGER @map("ROLE-OM")

@@ -11,7 +11,7 @@ import { RoleCode as DatabaseRoleCode } from '@prisma/client';
 export const RoleCode = DatabaseRoleCode;
 export type RoleCode = DatabaseRoleCode;
 
-export const ADMIN_ROLE_CODES = [RoleCode.SUPER_ADMIN, RoleCode.COMPANY_ADMIN] as const;
+export const ADMIN_ROLE_CODES = [RoleCode.SUPER_ADMIN, RoleCode.COMPANY_TENANT, RoleCode.COMPANY_ADMIN] as const;
 
 /** Role boundaries enforced by the canonical module API routers. */
 export const CRM_MODULE_ACCESS_ROLES = [
@@ -36,6 +36,7 @@ export const FINANCE_MODULE_ACCESS_ROLES = [RoleCode.FINANCE, RoleCode.DIRECTOR]
 
 const EXTERNAL_ROLE_CODES: Record<RoleCode, string> = {
   [RoleCode.SUPER_ADMIN]: 'ROLE-SUPER-ADMIN',
+  [RoleCode.COMPANY_TENANT]: 'ROLE-COMPANY-TENANT',
   [RoleCode.COMPANY_ADMIN]: 'ROLE-COMPANY-ADMIN',
   [RoleCode.DIRECTOR]: 'ROLE-DIRECTOR',
   [RoleCode.OPERATIONAL_MANAGER]: 'ROLE-OM',
@@ -106,6 +107,10 @@ export function isSuperAdmin(roles: readonly string[]): boolean {
   return hasRole(roles, RoleCode.SUPER_ADMIN);
 }
 
+export function isCompanyTenant(roles: readonly string[]): boolean {
+  return hasRole(roles, RoleCode.COMPANY_TENANT);
+}
+
 /**
  * isCompanyAdmin implements this file's named function contract.
  *
@@ -115,5 +120,5 @@ export function isSuperAdmin(roles: readonly string[]): boolean {
  * Failure/side effects: propagates validation, authorization, persistence, or dependency failures according to the existing caller contract.
  */
 export function isCompanyAdmin(roles: readonly string[]): boolean {
-  return isSuperAdmin(roles) || hasRole(roles, RoleCode.COMPANY_ADMIN);
+  return isSuperAdmin(roles) || isCompanyTenant(roles) || hasRole(roles, RoleCode.COMPANY_ADMIN);
 }

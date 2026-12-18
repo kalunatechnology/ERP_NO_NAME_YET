@@ -202,12 +202,13 @@ export function Topbar({ onMenuToggle, onDesktopSidebarToggle, sidebarHidden = f
 
         {/* Company Selector Box */}
         {(() => {
+          const canSwitchCompany = userRole === "super_admin" || userRole === "company_tenant";
           const activeCompanyName =
-            companies.find((c) => String(c.id) === String(company))?.name || (userRole === "super_admin" ? "Global" : "Company tidak tersedia");
+            companies.find((c) => String(c.id) === String(company))?.name || (canSwitchCompany ? "Semua PT" : "Company tidak tersedia");
 
           if (["staff", "om"].includes(userRole)) return null;
 
-          return userRole === "super_admin" ? (
+          return canSwitchCompany ? (
             /* Only Super Admin can select a company context for global read/governance. */
             <div className="relative hidden md:block" ref={compRef}>
               <button

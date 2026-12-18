@@ -1532,6 +1532,7 @@ export default function DashboardClient() {
   /* ── Role-specific title & subtitle ─── */
   const titles: Record<string, { title: string; subtitle: string }> = {
     super_admin: { title: "Governance Dashboard", subtitle: "Kelola company dan aktivasi modul tanpa mengubah data operasional" },
+    company_tenant: { title: "Administrasi Tenant & Grup", subtitle: "Kelola seluruh anak usaha (PT), pengguna, dan struktur akses di dalam tenant Anda" },
     company_admin: { title: "Company Administration", subtitle: "Kelola user, role, dan operasional company Anda" },
     executive: { title: "Executive Dashboard", subtitle: "Company-wide overview — semua proyek & keuangan" },
     om: { title: "Operational Manager Dashboard", subtitle: "Monitoring proyek, pelaksanaan, dan laporan operasional" },
@@ -1546,7 +1547,7 @@ export default function DashboardClient() {
     && String(assignment.status || "").toUpperCase() === "ACTIVE"
   );
   const effectiveTitleRole = (() => {
-    if (userRole === "super_admin" || userRole === "company_admin") return userRole;
+    if (userRole === "super_admin" || userRole === "company_tenant" || userRole === "company_admin") return userRole;
     if (userRole === "crm" && !canSectionCrm) {
       if (canSectionFinance) return "finance";
       if (canSectionProjects) {
@@ -1674,7 +1675,7 @@ export default function DashboardClient() {
             String(w).toUpperCase()
           )
         );
-        const hasModularConfig = activeWidgetSet.size > 0 && userRole !== "super_admin" && userRole !== "company_admin";
+        const hasModularConfig = activeWidgetSet.size > 0 && userRole !== "super_admin" && userRole !== "company_tenant" && userRole !== "company_admin";
 
         const showExec = hasModularConfig
           ? activeWidgetSet.has("DASH_EXECUTIVE")
@@ -1704,6 +1705,13 @@ export default function DashboardClient() {
                 <KpiCard label="Akses Global" value="Read-only" subLabel="Data operasional lintas company" icon={ShieldAlert} />
                 <KpiCard label="Module Governance" value="Per Company" subLabel="Aktivasi read/write terpisah" icon={Layers} />
                 <KpiCard label="Kelola Company" value="Open" subLabel="Buka Company & Access" icon={Building2} onClick={() => window.location.assign('/administration')} />
+              </div>
+            )}
+            {userRole === "company_tenant" && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <KpiCard label="Peta Struktur Tenant" value="Multi-PT" subLabel="Pantau seluruh perusahaan di bawah tenant Anda" icon={Building2} onClick={() => window.location.assign('/administration')} />
+                <KpiCard label="Manajemen Pengguna" value="Kelola" subLabel="Atur admin perusahaan dan user lintas PT dalam tenant" icon={Users} onClick={() => window.location.assign('/administration')} />
+                <KpiCard label="Isolasi Tenant" value="Terbatas" subLabel="Akses penuh khusus perusahaan di dalam tenant Anda" icon={ShieldAlert} />
               </div>
             )}
             {userRole === "company_admin" && (

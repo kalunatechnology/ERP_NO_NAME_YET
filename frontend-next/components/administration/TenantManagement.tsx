@@ -15,6 +15,7 @@ import {
   Pencil,
   Layers,
   Bot,
+  Trash2,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import api from "@/lib/api/axios";
@@ -385,6 +386,27 @@ export function TenantManagement({
                             title="Edit informasi tenant"
                           >
                             <Pencil size={13} /> Edit
+                          </button>
+                          <button
+                            onClick={async () => {
+                              if (compCount > 0) {
+                                toast.error(`Tenant "${tenant.name}" masih memiliki ${compCount} perusahaan. Pindahkan atau hapus perusahaan terlebih dahulu.`);
+                                return;
+                              }
+                              const confirmed = window.confirm(`Hapus tenant "${tenant.name}" (${tenant.code}) secara permanen?`);
+                              if (!confirmed) return;
+                              try {
+                                await api.delete(`/api/v1/core/tenants/${tenant.id}/`);
+                                toast.success(`Tenant "${tenant.name}" berhasil dihapus.`);
+                                await onRefresh();
+                              } catch (err: any) {
+                                toast.error(err?.response?.data?.detail || err?.response?.data?.error?.message || "Gagal menghapus tenant.");
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 transition hover:bg-red-100 cursor-pointer"
+                            title="Hapus tenant"
+                          >
+                            <Trash2 size={13} /> Hapus
                           </button>
                         </div>
                       </td>

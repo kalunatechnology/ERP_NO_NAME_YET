@@ -35,14 +35,14 @@ function removeAuthCookie() {
 }
 
 /* ── Role Type ───────────────────────────────── */
-export type UserRoleType = "super_admin" | "company_admin" | "executive" | "pm" | "om" | "finance" | "crm" | "staff";
+export type UserRoleType = "super_admin" | "company_tenant" | "company_admin" | "executive" | "pm" | "om" | "finance" | "crm" | "staff";
 export type DepartmentRoleLevel = "GM" | "SPV" | "STAFF";
 
 export function detectDepartmentRoleLevel(user: any): DepartmentRoleLevel {
   const explicit = String(user?.role_level || "").trim().toUpperCase();
   if (explicit === "GM" || explicit === "SPV" || explicit === "STAFF") return explicit as DepartmentRoleLevel;
   const roles = extractRoleCodes(user);
-  if (roles.some((r) => ["ROLE-SUPER-ADMIN", "ROLE-COMPANY-ADMIN", "ROLE-DIRECTOR"].includes(r))) return "GM";
+  if (roles.some((r) => ["ROLE-SUPER-ADMIN", "ROLE-COMPANY-TENANT", "ROLE-COMPANY-ADMIN", "ROLE-DIRECTOR"].includes(r))) return "GM";
   if (roles.some((r) => ["ROLE-OM", "ROLE-PM", "ROLE-CRM-LEAD", "ROLE-FINANCE"].includes(r))) return "SPV";
   return "STAFF";
 }
@@ -75,6 +75,7 @@ function extractRoleCodes(user: any): string[] {
 export function detectRole(user: any): UserRoleType {
   const roles = extractRoleCodes(user);
   if (roles.includes("ROLE-SUPER-ADMIN")) return "super_admin";
+  if (roles.includes("ROLE-COMPANY-TENANT") && !user?.active_role_code) return "company_tenant";
   if (roles.includes("ROLE-COMPANY-ADMIN") && !user?.active_role_code) return "company_admin";
 
   const selected = normalizeRoleCode(user?.active_role_code);
@@ -82,6 +83,7 @@ export function detectRole(user: any): UserRoleType {
     ? [selected, ...roles.filter((role) => role !== selected)]
     : roles;
   const role = orderedRoles[0];
+  if (role === "ROLE-COMPANY-TENANT") return "company_tenant";
   if (role === "ROLE-COMPANY-ADMIN") return "company_admin";
   if (role === "ROLE-DIRECTOR") return "executive";
   if (role === "ROLE-OM") return "om";
@@ -96,6 +98,7 @@ export function detectRole(user: any): UserRoleType {
 export function getRoleLabel(role: UserRoleType): string {
   switch (role) {
     case "super_admin": return "Super Administrator";
+    case "company_tenant": return "Company Tenant Administrator";
     case "company_admin": return "Company Administrator";
     case "executive": return "Executive / Director";
     case "om":        return "Operational Manager";
@@ -110,6 +113,7 @@ export function getRoleLabel(role: UserRoleType): string {
 export function getRoleBadgeStyle(role: UserRoleType): { bg: string; text: string } {
   switch (role) {
     case "super_admin": return { bg: "#FDF2F8", text: "#9D174D" };
+    case "company_tenant": return { bg: "#EEF2FF", text: "#3730A3" };
     case "company_admin": return { bg: "#ECFDF5", text: "#047857" };
     case "executive": return { bg: "#F0FDF4", text: "#15803D" };
     case "om":        return { bg: "#FEF3C7", text: "#92400E" };
@@ -157,7 +161,7 @@ type AuthAction =
 function checkIsAdmin(user: any): boolean {
   if (!user) return false;
   const roles = extractRoleCodes(user);
-  return roles.includes("ROLE-SUPER-ADMIN") || roles.includes("ROLE-COMPANY-ADMIN");
+  return roles.includes("ROLE-SUPER-ADMIN") || roles.includes("ROLE-COMPANY-TENANT") || roles.includes("ROLE-COMPANY-ADMIN");
 }
 
 function assignedCompanyItems(user: UserProfile): CompanyItem[] {
@@ -316,8 +320,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const userRole = detectRole(user);
       const current = latestStateRef.current;
       const assignedCompany = user.company_id || user.roles?.[0]?.company_id || null;
-      const activeCompany = userRole === "super_admin" ? current.company : assignedCompany;
-      if (userRole !== "super_admin") {
+      const canSwitchCompany = userRole === "super_admin" || userRole === "company_tenant";
+      const activeCompany = canSwitchCompany ? current.company : assignedCompany;
+      if (!canSwitchCompany) {
         if (activeCompany) {
           localStorage.setItem("erp.company", String(activeCompany));
           localStorage.setItem("active_company_id", String(activeCompany));
@@ -354,8 +359,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const user = await changeActiveRole(roleCode);
     const userRole = detectRole(user);
     const assignedCompany = user.company_id || user.roles?.[0]?.company_id || null;
-    const activeCompany = userRole === "super_admin" ? state.company : assignedCompany;
-    if (userRole !== "super_admin") {
+    const canSwitchCompany = userRole === "super_admin" || userRole === "company_tenant";
+    const activeCompany = canSwitchCompany ? state.company : assignedCompany;
+    if (!canSwitchCompany) {
       if (activeCompany) {
         localStorage.setItem("erp.company", String(activeCompany));
         localStorage.setItem("active_company_id", String(activeCompany));

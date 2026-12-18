@@ -45,6 +45,7 @@ import { CompanyManagement, CompanyDetail } from "./CompanyManagement";
 import { ModuleEntitlements, ModuleAccessItem } from "./ModuleEntitlements";
 import { ModuleHierarchyManager } from "./ModuleHierarchyManager";
 import { QuickAccessPanel, getCleanInitials } from "./QuickAccessPanel";
+import { TenantCompanyTopologyMap } from "./TenantCompanyTopologyMap";
 
 type Company = { id: string; legal_name?: string; company_code?: string; name?: string; tenant_id?: string; business_category?: string; tax_number?: string; status?: string };
 type ModuleAccess = ModuleAccessItem;
@@ -79,7 +80,7 @@ type DepartmentItem = {
   modules: string[];
 };
 type AccessMode = "inherit" | "blocked" | "read" | "write";
-type SuperAdminTab = "tenants" | "companies" | "modules" | "departments" | "users" | "hierarchy";
+type SuperAdminTab = "topology" | "tenants" | "companies" | "modules" | "departments" | "users" | "hierarchy";
 
 const OFFICIAL_ADMIN_MODULES = new Set([
   "CORE",
@@ -119,9 +120,11 @@ function accessMode(access?: UserModuleAccess): AccessMode {
 export function AccessAdministration() {
   const { user, userRole, company, setCompany, refreshProfile } = useAuth();
   const isSuper = userRole === "super_admin";
+  const isCompanyTenant = userRole === "company_tenant";
+  const isMultiCompanyAdmin = isSuper || isCompanyTenant;
 
   // Super Admin active tab
-  const [activeTab, setActiveTab] = useState<SuperAdminTab>("tenants");
+  const [activeTab, setActiveTab] = useState<SuperAdminTab>("topology");
   const [tenantFilterForCompany, setTenantFilterForCompany] = useState("ALL");
 
   // State data
@@ -645,18 +648,30 @@ export function AccessAdministration() {
           </div>
         </div>
 
-        {/* Super Admin Navigation Tabs */}
-        {isSuper && (
+        {/* Super Admin & Company Tenant Navigation Tabs */}
+        {isMultiCompanyAdmin && (
           <div className="mt-6 flex flex-wrap gap-2 border-t border-[#EFEFEF] pt-5">
             <button
-              onClick={() => setActiveTab("tenants")}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${activeTab === "tenants"
+              onClick={() => setActiveTab("topology")}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${activeTab === "topology"
                 ? "bg-[#163D64] text-white shadow-sm"
                 : "bg-white text-[#475569] border border-[#E2E8F0] hover:bg-[#F8FAFC]"
                 }`}
             >
-              <Building size={16} /> Manajemen Tenant ({tenants.length})
+              <Building size={16} /> Peta Struktur Tenant &amp; PT
             </button>
+
+            {isSuper && (
+              <button
+                onClick={() => setActiveTab("tenants")}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${activeTab === "tenants"
+                  ? "bg-[#163D64] text-white shadow-sm"
+                  : "bg-white text-[#475569] border border-[#E2E8F0] hover:bg-[#F8FAFC]"
+                  }`}
+              >
+                <Building size={16} /> Manajemen Tenant ({tenants.length})
+              </button>
+            )}
 
             <button
               onClick={() => setActiveTab("companies")}
@@ -668,15 +683,17 @@ export function AccessAdministration() {
               <Building2 size={16} /> Entitas Company ({companies.length})
             </button>
 
-            <button
-              onClick={() => setActiveTab("modules")}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${activeTab === "modules"
-                ? "bg-[#163D64] text-white shadow-sm"
-                : "bg-white text-[#475569] border border-[#E2E8F0] hover:bg-[#F8FAFC]"
-                }`}
-            >
-              <Sliders size={16} /> Pemberian Modul (Commercial Entitlements)
-            </button>
+            {isSuper && (
+              <button
+                onClick={() => setActiveTab("modules")}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${activeTab === "modules"
+                  ? "bg-[#163D64] text-white shadow-sm"
+                  : "bg-white text-[#475569] border border-[#E2E8F0] hover:bg-[#F8FAFC]"
+                  }`}
+              >
+                <Sliders size={16} /> Pemberian Modul (Commercial Entitlements)
+              </button>
+            )}
 
             <button
               onClick={() => setActiveTab("users")}
@@ -701,7 +718,7 @@ export function AccessAdministration() {
         )}
 
         {/* Company Admin Unified Workspace Bar */}
-        {!isSuper && (
+        {!isMultiCompanyAdmin && (
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[#EFEFEF] pt-5">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-2 rounded-xl bg-[#163D64] px-4 py-2 text-xs font-bold text-white shadow-2xs">
@@ -750,9 +767,33 @@ export function AccessAdministration() {
       )}
 
       {/* Main Content Area */}
-      {isSuper ? (
+      {isMultiCompanyAdmin ? (
         <>
-          {activeTab === "tenants" && (
+          {activeTab === "topology" && (
+            <TenantCompanyTopologyMap
+              tenants={isCompanyTenant && user?.tenant_id ? tenants.filter((t) => t.id === user.tenant_id) : tenants}
+              companies={isCompanyTenant && user?.tenant_id ? companies.filter((c) => c.tenant_id === user.tenant_id) : companies}
+              users={isCompanyTenant && user?.tenant_id ? users.filter((u) => u.tenant_id === user.tenant_id) : users}
+              loading={loading}
+              onOpenTenantTab={() => setActiveTab(isSuper ? "tenants" : "companies")}
+              onOpenCompaniesForTenant={(tenantId) => {
+                setTenantFilterForCompany(tenantId);
+                setActiveTab("companies");
+              }}
+              onOpenModulesForCompany={(companyId) => {
+                setSelectedCompany(companyId);
+                setCompany(companyId);
+                setActiveTab(isSuper ? "modules" : "hierarchy");
+              }}
+              onOpenUsersForCompany={(companyId) => {
+                setSelectedCompany(companyId);
+                setCompany(companyId);
+                setActiveTab("users");
+              }}
+            />
+          )}
+
+          {isSuper && activeTab === "tenants" && (
             <TenantManagement
               tenants={tenants}
               companies={companies}

@@ -56,6 +56,7 @@ export interface UserProfile {
   full_name?: string;
   is_superuser?: boolean;
   is_staff?: boolean;
+  tenant_id?: string | null;
   company_id?: string | null;
   company?: { id: string | number; name?: string; legal_name?: string; code?: string; company_code?: string } | null;
   department_id?: string | null;

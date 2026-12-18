@@ -9,7 +9,7 @@
 import { Request, Response, NextFunction } from 'express';
 import prisma from '../config/database';
 import { ForbiddenError } from '../utils/errors';
-import { isSuperAdmin } from '../types/roles';
+import { isCompanyTenant, isSuperAdmin } from '../types/roles';
 
 /**
  * Tenant & Multi-Company Scoping Middleware.
@@ -47,6 +47,26 @@ export async function resolveTenant(req: Request, _res: Response, next: NextFunc
       });
       if (!company) {
         return next(new ForbiddenError('Company yang diminta tidak ditemukan.'));
+      }
+      req.companyId = company.id;
+      return next();
+    }
+
+    if (isCompanyTenant(user.roles)) {
+      if (!user.tenant_id) {
+        return next(new ForbiddenError('Akun Company Tenant belum terhubung ke tenant aktif.'));
+      }
+      if (!requestedCompanyId || requestedCompanyId === 'all') {
+        req.companyId = null;
+        return next();
+      }
+
+      const company = await prisma.core_company.findFirst({
+        where: { id: requestedCompanyId, tenant_id: user.tenant_id },
+        select: { id: true },
+      });
+      if (!company) {
+        return next(new ForbiddenError('Company yang diminta tidak berada dalam tenant Anda.'));
       }
       req.companyId = company.id;
       return next();
