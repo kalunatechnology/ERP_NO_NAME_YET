@@ -86,6 +86,30 @@ export async function ensureGovernanceTables(): Promise<void> {
         "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
       );
     `);
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "gov_legal_hold" (
+        "id" TEXT PRIMARY KEY,
+        "target_type" TEXT NOT NULL,
+        "target_id" TEXT NOT NULL,
+        "reason" TEXT NOT NULL,
+        "is_active" BOOLEAN NOT NULL DEFAULT true,
+        "created_by_id" TEXT,
+        "released_by_id" TEXT,
+        "released_at" TIMESTAMP(3),
+        "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "gov_user_privacy_control" (
+        "user_id" TEXT PRIMARY KEY,
+        "ai_opt_out" BOOLEAN NOT NULL DEFAULT false,
+        "processing_restricted" BOOLEAN NOT NULL DEFAULT false,
+        "restriction_reason" TEXT NOT NULL DEFAULT '',
+        "dsr_ticket_id" TEXT,
+        "updated_by_id" TEXT,
+        "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
 
     const stateRows = await prisma.$queryRawUnsafe<Array<{ id: string }>>(
       `SELECT "id" FROM "gov_website_state" LIMIT 1`,
@@ -495,6 +519,22 @@ publicGovernanceRouter.post('/public/consent', sensitiveAuthRateLimiter, async (
     if (!validItems.length) {
       throw new ValidationError('Minimal satu jenis persetujuan wajib diisi.');
     }
+    const matchedUser = await prisma.iam_user
+      .findFirst({
+        where: { email: { equals: email, mode: 'insensitive' } },
+        select: { id: true },
+      })
+      .catch(() => null);
+    const resolvedUserId = matchedUser?.id ? String(matchedUser.id) : null;
+    if (resolvedUserId) {
+      await prisma
+        .$executeRawUnsafe(
+          `UPDATE "gov_consent_ledger" SET "user_id" = $1 WHERE "user_id" IS NULL AND LOWER("email") = $2`,
+          resolvedUserId,
+          email,
+        )
+        .catch(() => {});
+    }
     const recorded: string[] = [];
     await Promise.all(
       validItems.map((item: any) => {
@@ -504,7 +544,7 @@ publicGovernanceRouter.post('/public/consent', sensitiveAuthRateLimiter, async (
           `INSERT INTO "gov_consent_ledger" ("id", "user_id", "email", "consent_type", "document_version", "document_hash", "granted", "ip_address", "user_agent")
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
           id,
-          null,
+          resolvedUserId,
           email.slice(0, 255),
           String(item.consent_type).trim().toUpperCase().slice(0, 64),
           String(item?.document_version || '1.0').trim().slice(0, 32),
@@ -687,6 +727,22 @@ governanceRouter.post('/legal-documents', requireSuperuser, async (req: Request,
       isMaterial,
     );
     materialDocsCache = null;
+    try {
+      await prisma.core_audit_event.create({
+        data: {
+          id: crypto.randomUUID(),
+          event_type: 'GOVERNANCE_LEGAL_DOC_PUBLISHED',
+          entity_name: 'GOV_LEGAL_DOCUMENT_VERSION',
+          entity_id: id,
+          actor_id: req.user?.id ?? null,
+          before_data: {},
+          after_data: { doc_type: docType, version, is_material: isMaterial, content_hash: hash },
+          occurred_at: new Date(),
+        },
+      });
+    } catch {
+      // Non-blocking audit log
+    }
     res.status(201).json({
       success: true,
       doc_type: docType,
@@ -756,7 +812,120 @@ governanceRouter.patch('/dsr/:id', requireSuperuser, async (req: Request, res: R
       resolvedAt,
       req.params.id,
     );
-    res.json({ success: true, id: req.params.id, status: nextStatus });
+
+    // Automated technical enforcement for UU PDP Article 10 (AI opt-out) & Article 11 (restrict processing)
+    const reqType = String(existing[0].request_type || '').toUpperCase();
+    let automatedAction = '';
+    if ((reqType === 'OBJECT_AUTOMATED' || reqType === 'RESTRICT_PROCESSING') && (nextStatus === 'COMPLETED' || nextStatus === 'REJECTED')) {
+      let targetUserId: string | null = existing[0].user_id ? String(existing[0].user_id) : null;
+      if (!targetUserId && existing[0].requester_email) {
+        const foundUser = await prisma.iam_user
+          .findFirst({
+            where: { email: { equals: String(existing[0].requester_email).trim().toLowerCase(), mode: 'insensitive' } },
+            select: { id: true },
+          })
+          .catch(() => null);
+        targetUserId = foundUser?.id ? String(foundUser.id) : null;
+      }
+      if (targetUserId) {
+        const enableFlag = nextStatus === 'COMPLETED';
+        if (reqType === 'OBJECT_AUTOMATED') {
+          await prisma.$executeRawUnsafe(
+            `INSERT INTO "gov_user_privacy_control" ("user_id", "ai_opt_out", "dsr_ticket_id", "updated_by_id", "updated_at")
+             VALUES ($1, $2, $3, $4, NOW())
+             ON CONFLICT ("user_id") DO UPDATE SET "ai_opt_out" = EXCLUDED."ai_opt_out", "dsr_ticket_id" = EXCLUDED."dsr_ticket_id", "updated_by_id" = EXCLUDED."updated_by_id", "updated_at" = NOW()`,
+            targetUserId,
+            enableFlag,
+            req.params.id,
+            req.user?.id ?? null,
+          );
+          automatedAction = enableFlag ? 'AI_OPT_OUT_ENABLED' : 'AI_OPT_OUT_CLEARED';
+        } else if (reqType === 'RESTRICT_PROCESSING') {
+          await prisma.$executeRawUnsafe(
+            `INSERT INTO "gov_user_privacy_control" ("user_id", "processing_restricted", "restriction_reason", "dsr_ticket_id", "updated_by_id", "updated_at")
+             VALUES ($1, $2, $3, $4, $5, NOW())
+             ON CONFLICT ("user_id") DO UPDATE SET "processing_restricted" = EXCLUDED."processing_restricted", "restriction_reason" = EXCLUDED."restriction_reason", "dsr_ticket_id" = EXCLUDED."dsr_ticket_id", "updated_by_id" = EXCLUDED."updated_by_id", "updated_at" = NOW()`,
+            targetUserId,
+            enableFlag,
+            note || 'Pembatasan pemrosesan berdasarkan DSR Pasal 11 UU PDP',
+            req.params.id,
+            req.user?.id ?? null,
+          );
+          automatedAction = enableFlag ? 'PROCESSING_RESTRICTED' : 'PROCESSING_RESTRICTION_CLEARED';
+        }
+      }
+    }
+
+    try {
+      await prisma.core_audit_event.create({
+        data: {
+          id: crypto.randomUUID(),
+          event_type: 'GOVERNANCE_DSR_UPDATED',
+          entity_name: 'GOV_DSR_REQUEST',
+          entity_id: String(req.params.id),
+          actor_id: req.user?.id ?? null,
+          before_data: { status: existing[0].status },
+          after_data: { status: nextStatus, automated_action: automatedAction || null },
+          occurred_at: new Date(),
+        },
+      });
+    } catch {
+      // Non-blocking audit log
+    }
+
+    res.json({ success: true, id: req.params.id, status: nextStatus, automated_action: automatedAction || null });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// --- LEGAL HOLD MANAGEMENT (Super Admin / DPO) ---
+governanceRouter.get('/legal-holds', requireSuperuser, async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    await ensureGovernanceTables();
+    const rows = await prisma.$queryRawUnsafe<Array<any>>(
+      `SELECT * FROM "gov_legal_hold" ORDER BY "is_active" DESC, "created_at" DESC LIMIT 100`,
+    );
+    res.json({ success: true, results: rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+governanceRouter.post('/legal-holds', requireSuperuser, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    await ensureGovernanceTables();
+    const targetType = String(req.body.target_type || '').trim().toUpperCase();
+    const targetId = String(req.body.target_id || '').trim();
+    const reason = String(req.body.reason || '').trim();
+    if (!['USER', 'EMAIL', 'COMPANY', 'RECORD'].includes(targetType) || !targetId || !reason) {
+      throw new ValidationError('target_type (USER/EMAIL/COMPANY/RECORD), target_id, dan reason wajib diisi.');
+    }
+    const id = crypto.randomUUID();
+    await prisma.$executeRawUnsafe(
+      `INSERT INTO "gov_legal_hold" ("id", "target_type", "target_id", "reason", "is_active", "created_by_id")
+       VALUES ($1, $2, $3, $4, true, $5)`,
+      id,
+      targetType,
+      targetId.slice(0, 255),
+      reason.slice(0, 1000),
+      req.user?.id ?? null,
+    );
+    res.status(201).json({ success: true, id, target_type: targetType, target_id: targetId, is_active: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+governanceRouter.patch('/legal-holds/:id/release', requireSuperuser, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    await ensureGovernanceTables();
+    await prisma.$executeRawUnsafe(
+      `UPDATE "gov_legal_hold" SET "is_active" = false, "released_by_id" = $1, "released_at" = NOW() WHERE "id" = $2`,
+      req.user?.id ?? null,
+      req.params.id,
+    );
+    res.json({ success: true, id: req.params.id, is_active: false });
   } catch (err) {
     next(err);
   }
@@ -769,7 +938,7 @@ governanceRouter.get('/my/data-export', async (req: Request, res: Response, next
     const userId = String(req.user!.id);
     const userEmail = String(req.user!.email || '').trim().toLowerCase();
 
-    const [profile, consents, dsrRequests] = await Promise.all([
+    const [profile, consents, dsrRequests, privacyControl, marbotConversations, auditEvents] = await Promise.all([
       prisma.iam_user.findUnique({
         where: { id: userId },
         select: {
@@ -800,6 +969,30 @@ governanceRouter.get('/my/data-export', async (req: Request, res: Response, next
         userId,
         userEmail,
       ),
+      prisma
+        .$queryRawUnsafe<Array<any>>(
+          `SELECT "ai_opt_out", "processing_restricted", "restriction_reason", "updated_at"
+           FROM "gov_user_privacy_control" WHERE "user_id" = $1 LIMIT 1`,
+          userId,
+        )
+        .then((rows) => rows[0] ?? null)
+        .catch(() => null),
+      prisma.marbot_conversation
+        .findMany({
+          where: { user_id: userId },
+          select: { id: true, title: true, created_at: true, updated_at: true },
+          orderBy: { updated_at: 'desc' },
+          take: 50,
+        })
+        .catch(() => []),
+      prisma.core_audit_event
+        .findMany({
+          where: { OR: [{ actor_id: userId }, { entity_id: userId }] },
+          select: { id: true, event_type: true, entity_name: true, occurred_at: true },
+          orderBy: { occurred_at: 'desc' },
+          take: 50,
+        })
+        .catch(() => []),
     ]);
 
     res.json({
@@ -807,8 +1000,11 @@ governanceRouter.get('/my/data-export', async (req: Request, res: Response, next
       exported_at: new Date().toISOString(),
       legal_basis: 'UU No. 27 Tahun 2022 (UU PDP) Pasal 5 & Pasal 13',
       profile,
+      privacy_control: privacyControl,
       consents,
       dsr_requests: dsrRequests,
+      marbot_conversations: marbotConversations,
+      recent_audit_events: auditEvents,
     });
   } catch (err) {
     next(err);

@@ -23,6 +23,21 @@ export const nativeMarbotRouter = Router();
 // Authentication and company resolution are mounted by the parent router.
 async function scopeFor(req: Request) {
   if (!req.user?.tenant_id || !req.companyId) throw new ForbiddenError();
+  try {
+    const controls = await prisma.$queryRawUnsafe<Array<{ ai_opt_out: boolean; processing_restricted: boolean }>>(
+      `SELECT "ai_opt_out", "processing_restricted" FROM "gov_user_privacy_control" WHERE "user_id" = $1 LIMIT 1`,
+      req.user.id,
+    );
+    if (controls[0]?.processing_restricted) {
+      throw new ForbiddenError('Pemrosesan akun dibatasi sesuai permohonan Pembatasan Pemrosesan (Pasal 11 UU PDP).');
+    }
+    if (controls[0]?.ai_opt_out) {
+      throw new ForbiddenError('Pemrosesan asisten AI (Marbot) dinonaktifkan sesuai permohonan Keberatan Pemrosesan Otomatis (Pasal 10 UU PDP).');
+    }
+  } catch (err) {
+    if (err instanceof ForbiddenError) throw err;
+    // Graceful fallback if governance control table has not been initialized yet
+  }
   const scope = { ...await buildMarbotRuntimeAuthority(req.user.id, req.user.tenant_id, req.companyId), tenantId: req.user.tenant_id, companyId: req.companyId, userId: req.user.id };
   return { ...scope, ...await loadNativePolicyRestrictions(scope) };
 }

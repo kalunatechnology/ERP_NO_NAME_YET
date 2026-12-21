@@ -8,7 +8,8 @@
  */
 import { Request, Response, NextFunction } from 'express';
 import { verifyAccessToken } from '../utils/jwt';
-import { UnauthorizedError } from '../utils/errors';
+import { UnauthorizedError, ForbiddenError } from '../utils/errors';
+import prisma from '../config/database';
 import { extractCookie } from '../utils/session-cookie';
 import { loadAuthenticationSnapshotCoalesced, loadUserAccessContext } from '../modules/accounts/access-context.service';
 
@@ -82,6 +83,29 @@ export async function authenticate(
     can_override_budget: access.canOverrideBudget,
   };
   req.tenantId = user.tenant_id;
+
+  // Enforce UU PDP Article 11 processing restriction on mutating endpoints (except logout/privacy self-service)
+  const isMutating = !['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase());
+  const isPrivacyOrLogout =
+    req.originalUrl.includes('/auth/logout') ||
+    req.originalUrl.includes('/governance/my/');
+  if (isMutating && !isPrivacyOrLogout) {
+    try {
+      const restricted = await prisma.$queryRawUnsafe<Array<{ processing_restricted: boolean }>>(
+        `SELECT "processing_restricted" FROM "gov_user_privacy_control" WHERE "user_id" = $1 LIMIT 1`,
+        user.id,
+      );
+      if (restricted[0]?.processing_restricted) {
+        return next(
+          new ForbiddenError(
+            'Pemrosesan data akun Anda sedang dibatasi sesuai permohonan Pembatasan Pemrosesan (Pasal 11 UU PDP).',
+          ),
+        );
+      }
+    } catch {
+      // Non-blocking if gov_user_privacy_control table is not yet initialized
+    }
+  }
 
   next();
 }

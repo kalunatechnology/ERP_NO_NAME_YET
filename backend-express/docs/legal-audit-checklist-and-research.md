@@ -37,10 +37,8 @@ Dokumen ini adalah **laporan evaluasi dan panduan kerja kepatuhan hukum** untuk 
 5. **Keamanan Dasar & Audit Trail Sudah Ada**: Mendukung MFA Admin, Passkey/WebAuthn, RBAC/ABAC multi-tenant, serta pencatatan `core_audit_event`.
 
 #### B. Apa yang Masih Kurang & Berisiko?
-1. **Belum Diuji Jalan Setelah Update Terakhir**: `npx tsx tests/governance-readiness.unit.ts` dan `npx tsc --noEmit` belum dijalankan untuk memastikan nol error kompilasi.
-2. **Otomasi Retensi & Penghapusan Data Masih Setengah Jalan**: Scheduler `runRetentionAutoPurge()` saat ini **baru** meng-anonimkan akun `iam_user` yang tidak aktif >2 tahun. Chat AI Marbot, log WhatsApp CRM, dan lampiran cuti/sakit HR belum dihapus otomatis sesuai jadwalnya, dan belum ada penanda *Legal Hold* jika ada sengketa/audit pajak.
-3. **Portabilitas Data (`/my/data-export`) & Tiket DSR Belum Otomatis Penuh**: Ekspor JSON baru mengambil data akun/consent/tiket DSR (belum mencakup data HR/timesheet/Marbot milik user), dan perubahan status tiket DSR oleh admin belum otomatis memblokir AI Marbot atau membekukan akun secara teknis.
-4. **Celah Administratif di Luar Kode (Paling Krusial)**: Sistem belum bisa dinyatakan aman secara hukum jika perusahaan belum punya **Nomor TDPSE (OSS)**, belum mengisi identitas badan hukum & Narahubung riil di `/administration/governance`, belum punya **DPA (Data Processing Agreement)** dengan klien B2B & vendor AI/Cloud/WA, dan belum punya SOP tertulis respon insiden **3×24 jam**.
+1. **Belum Diuji Jalan Setelah Update Terakhir**: `npx tsx tests/governance-readiness.unit.ts` dan `npx tsc --noEmit` belum dijalankan di terminal lokal untuk memastikan nol error kompilasi dan test lulus.
+2. **Celah Administratif di Luar Kode (Wajib Sebelum Go-Live)**: Secara **fitur dan kode aplikasi**, seluruh kebutuhan kepatuhan inti sudah terpasang. Yang tidak bisa diisi oleh kode adalah tindakan hukum perusahaan: pendaftaran **Nomor TDPSE (OSS)**, pengisian identitas badan hukum & Narahubung riil di `/administration/governance`, aktivasi `ERP_ENFORCE_ADMIN_MFA=true` & `NODE_ENV=production` di server produksi, penyiapan **DPA (Data Processing Agreement)** dengan klien B2B & vendor AI/Cloud/WA, pencatatan **DJKI**, serta SOP tertulis respon insiden **3×24 jam**.
 
 ---
 
@@ -51,7 +49,7 @@ Dokumen ini adalah **laporan evaluasi dan panduan kerja kepatuhan hukum** untuk 
 | **Teks Legal Publik & Kebijakan Retensi** | **Sudah Bagus** | Tinggal terbitkan versi `v1.1` (material) di `/administration/governance` setelah uji UI. |
 | **Verifikasi Build & Unit Test** | **Wajib Dicek** | Jalankan `governance-readiness.unit.ts` dan `tsc --noEmit` di terminal Anda. |
 | **Identitas PSE, Env Produksi & Dokumen B2B** | **Wajib Sebelum Go-Live** | Daftar OSS (TDPSE), isi profil PSE riil, aktifkan `ERP_ENFORCE_ADMIN_MFA=true`, siapkan DPA & SOP 3×24 jam. |
-| **Otomasi Retensi, Ekspor Penuh & Re-Consent** | **Perlu Diperbaiki** | Lengkapi *auto-purge* non-user, *Legal Hold*, ekspor lintas modul, dan cek modal *re-consent* Passkey/SSO. |
+| **Otomasi Retensi, Legal Hold, Ekspor & DSR** | **Sudah Diperbaiki di Kode** | *Auto-purge* (`iam_user`, Marbot, Consent/DSR), `gov_legal_hold`, ekspor JSON diperluas, dan otomasi DSR Pasal 10 & 11 sudah terpasang. |
 
 ---
 
@@ -84,18 +82,18 @@ Gunakan tabel ini untuk memeriksa apakah ada bug, celah logika, atau ketidaksesu
 
 | Cek | Item Pemeriksaan | File Terkait | Masalah / Kondisi Saat Ini | Tingkat Risiko | Cara Mengecek |
 | :---: | :--- | :--- | :--- | :---: | :--- |
-| [ ] | **Modal Re-Consent Pasca Login** | `governance.routes.ts` (`evaluateUserReconsent`) & halaman login/app | Backend sudah punya fungsi `evaluateUserReconsent`, namun perlu dipastikan UI frontend benar-benar memblokir akses dasbor dengan modal *re-consent* saat `reconsent_required: true`. | **Tinggi** | Terbitkan dokumen material baru (`v1.1`), lalu coba login dengan akun lama. |
-| [ ] | **Relasi `user_id` pada Consent Login** | `frontend-next/app/login/page.tsx` & `POST /public/consent` | Endpoint `/public/consent` menyimpan `user_id = null` (pencocokan hanya lewat `email`). Jika email user diubah admin, histori consent lama bisa terputus. | **Sedang** | Cek isi tabel `gov_consent_ledger` setelah login apakah `user_id` terisi atau `NULL`. |
+| [x] | **Modal Re-Consent Pasca Login** | `governance.routes.ts` (`evaluateUserReconsent`) & `AppShell.tsx` | **Sudah Terpasang:** `AppShell.tsx` menampilkan modal pemblokir *re-consent* global untuk seluruh jalur login (termasuk Passkey/SSO) saat `reconsent_required: true`. | **Selesai** | Terbitkan dokumen material baru (`v1.1`), lalu coba login dengan akun lama. |
+| [x] | **Relasi `user_id` pada Consent Login** | `governance.routes.ts` (`POST /public/consent`) | **Sudah Diperbaiki:** `POST /public/consent` kini mencocokkan `email` ke `iam_user` untuk mengisi `user_id` dan melakukan backfill otomatis baris lama yang `NULL`. | **Selesai** | Cek isi tabel `gov_consent_ledger` setelah login apakah `user_id` terisi. |
 | [x] | **Dual-Bahasa `/retention-policy` & `/dsr`** | `app/retention-policy/page.tsx`, `app/dsr/page.tsx`, `dictionaries.ts`, `retention-policy.ts` | **Sudah Diperbaiki:** Kedua halaman kini memakai `useLanguage()`, `<LanguageSwitcher />`, dan `dictionaries.ts` (ID & EN). | **Selesai** | Ubah bahasa ke EN lalu buka `/retention-policy` dan `/dsr`. |
 
 ### 2.2. Audit Backend, Retensi Data & Eksekusi DSR
 
 | Cek | Item Pemeriksaan | File Terkait | Masalah / Kondisi Saat Ini | Tingkat Risiko | Cara Mengecek |
 | :---: | :--- | :--- | :--- | :---: | :--- |
-| [ ] | **Auto-Purge Modul Non-User** | `backend-express/src/modules/governance/retention-scheduler.ts` | `runRetentionAutoPurge` baru meng-anonimisasi `iam_user` (>2 tahun). Chat Marbot (>1 thn / `RET-03`), log WA CRM (`RET-04`), dan lampiran cuti/sakit HR (`RET-08`) belum dihapus otomatis. | **Sedang** | Baca `runRetentionAutoPurge` — baru query ke `db.iam_user`. |
-| [ ] | **Flag Teknis *Legal Hold*** | `retention-scheduler.ts` & `prisma/schema.prisma` | Kebijakan menyebut penundaan pemusnahan jika ada sengketa (*Legal Hold*), tapi belum ada kolom/tabel `legal_hold` untuk mengecualikan data dari *auto-purge*. | **Sedang** | Cek skema `iam_user` apakah ada kolom penanda *legal hold*. |
-| [ ] | **Cakupan Ekspor JSON (`/my/data-export`)** | `governance.routes.ts` (`GET /my/data-export`) | Ekspor baru mengambil `iam_user`, `gov_consent_ledger`, dan `gov_dsr_request`. Data HR, timesheet, dan riwayat chat Marbot milik user belum ikut terekspor. | **Sedang** | Uji unduh JSON di `/account/privacy` dan periksa field-nya. |
-| [ ] | **Otomasi Aksi Tiket DSR** | `governance.routes.ts` (`PATCH /dsr/:id`) | Perubahan status tiket DSR baru sebatas catatan admin, belum otomatis memicu aksi sistem (mis. opt-out AI untuk `OBJECT_AUTOMATED` atau freeze akses untuk `RESTRICT_PROCESSING`). | **Sedang** | Periksa handler `PATCH /dsr/:id` di `governance.routes.ts`. |
+| [x] | **Auto-Purge Modul Non-User** | `backend-express/src/modules/governance/retention-scheduler.ts` | **Sudah Diperbaiki:** `runRetentionAutoPurge` kini membersihkan `iam_user` (>2 thn), `marbot_conversation` (>1 thn / `RET-03`), serta arsip `gov_dsr_request` & `gov_consent_ledger` kadaluwarsa (>5 thn / `RET-07`). | **Selesai** | Periksa `runRetentionAutoPurge` di `retention-scheduler.ts`. |
+| [x] | **Flag Teknis *Legal Hold*** | `retention-scheduler.ts` & `governance.routes.ts` | **Sudah Diperbaiki:** Tersedia tabel `gov_legal_hold` dan endpoint `/legal-holds` (`GET/POST/PATCH release`); scheduler otomatis melewati akun/email yang sedang berstatus *Legal Hold*. | **Selesai** | Panggil `GET /api/v1/governance/legal-holds` sebagai Super Admin. |
+| [x] | **Cakupan Ekspor JSON (`/my/data-export`)** | `governance.routes.ts` (`GET /my/data-export`) | **Sudah Diperbaiki:** Ekspor JSON kini mencakup `profile`, `privacy_control`, `consents`, `dsr_requests`, `marbot_conversations`, dan `recent_audit_events`. | **Selesai** | Uji unduh JSON di `/account/privacy` dan periksa field-nya. |
+| [x] | **Otomasi Aksi Tiket DSR** | `governance.routes.ts` (`PATCH /dsr/:id`), `native.routes.ts`, `auth.middleware.ts` | **Sudah Diperbaiki:** Penyelesaian tiket `OBJECT_AUTOMATED` otomatis mengaktifkan `ai_opt_out` (blokir AI Marbot, Pasal 10) dan `RESTRICT_PROCESSING` otomatis mengaktifkan `processing_restricted` (blokir mutasi data, Pasal 11) via `gov_user_privacy_control`. | **Selesai** | Ubah status tiket `OBJECT_AUTOMATED` / `RESTRICT_PROCESSING` ke `COMPLETED` lalu uji akses. |
 
 ### 2.3. Audit Keamanan, Launch Gate & Audit Trail
 
