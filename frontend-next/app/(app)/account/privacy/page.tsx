@@ -48,10 +48,13 @@ interface MyDsrItem {
 }
 
 const DSR_TYPES = [
-  { value: "ACCESS", label: "Akses Data Pribadi" },
-  { value: "COPY", label: "Salinan / Portabilitas Data" },
-  { value: "CORRECTION", label: "Koreksi / Pembaruan Data" },
-  { value: "DELETION", label: "Penghapusan Data" },
+  { value: "ACCESS", label: "Akses Data Pribadi (Pasal 5–6 UU PDP)" },
+  { value: "COPY", label: "Salinan / Portabilitas Data (Pasal 13 UU PDP)" },
+  { value: "CORRECTION", label: "Koreksi / Pembaruan Data (Pasal 7 UU PDP)" },
+  { value: "DELETION", label: "Penghapusan / Delisting Data (Pasal 8 UU PDP & PP 71/2019)" },
+  { value: "WITHDRAW_CONSENT", label: "Penarikan Persetujuan (Pasal 9 UU PDP)" },
+  { value: "OBJECT_AUTOMATED", label: "Keberatan Pemrosesan Otomatis / AI (Pasal 10 UU PDP)" },
+  { value: "RESTRICT_PROCESSING", label: "Penundaan / Pembatasan Pemrosesan (Pasal 11 UU PDP)" },
 ] as const;
 
 export default function AccountPrivacyPortalPage() {

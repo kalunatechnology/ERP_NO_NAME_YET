@@ -2,9 +2,11 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { Download, Printer } from "lucide-react";
 import api from "@/lib/api/axios";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
 import { LanguageSwitcher } from "@/components/i18n/LanguageSwitcher";
+import { downloadElectronicDocumentCopy } from "@/lib/governance/legal-download";
 
 interface ActiveLegalDoc {
   doc_type: string;
@@ -65,9 +67,37 @@ export default function TermsPage() {
   const tm = dict.terms;
   const l = dict.legalLinks;
 
+  const handleDownloadCopy = () => {
+    downloadElectronicDocumentCopy({
+      filename: `MarkaSuite-Terms-v${docVersion}-${locale}.html`,
+      title: tm.title,
+      badge: l.documentBadgePrefix,
+      version: docVersion,
+      effectiveDate: effectiveDate ? `${l.effectiveSinceLabel} ${effectiveDate}` : null,
+      entityName,
+      entityAddress,
+      contactEmail,
+      tdpseNumber,
+      downloadedAtLabel: l.downloadedAtLabel,
+      locale,
+      sections: [
+        {
+          title: tm.s1Title,
+          body: `${tm.s1BodyPrefix} ${entityName}${entityAddress ? ` (${entityAddress})` : ""} ${tm.s1BodySuffix}`,
+        },
+        { title: tm.s2Title, body: tm.s2Body },
+        { title: tm.s3Title, body: tm.s3Body },
+        { title: tm.s4Title, body: tm.s4Body },
+        { title: tm.s5Title, body: tm.s5Body },
+        { title: tm.s6Title, body: tm.s6Body },
+        { title: tm.s7Title, body: `${tm.s7BodyPrefix} ${contactEmail}.` },
+      ],
+    });
+  };
+
   return (
-    <main className="min-h-screen bg-slate-50 py-10 px-4 sm:px-6">
-      <div className="mx-auto max-w-3xl rounded-2xl border border-slate-200 bg-white p-6 sm:p-10 shadow-xs text-slate-800">
+    <main className="min-h-screen bg-slate-50 py-10 px-4 sm:px-6 print:bg-white print:py-0">
+      <div className="mx-auto max-w-3xl rounded-2xl border border-slate-200 bg-white p-6 sm:p-10 shadow-xs text-slate-800 print:border-none print:shadow-none print:p-0">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
           <div>
             <span className="text-xs font-bold uppercase tracking-wider text-[#163D64]">
@@ -76,7 +106,23 @@ export default function TermsPage() {
             </span>
             <h1 className="mt-1 text-2xl font-black text-[#0F172A]">{tm.title}</h1>
           </div>
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0 print:hidden">
+            <button
+              type="button"
+              onClick={handleDownloadCopy}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-[#163D64] hover:bg-slate-100 cursor-pointer"
+            >
+              <Download size={13} />
+              {l.downloadCopy}
+            </button>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-[#163D64] hover:bg-slate-100 cursor-pointer"
+            >
+              <Printer size={13} />
+              {l.printSavePdf}
+            </button>
             <LanguageSwitcher />
             <Link href="/login" className="text-xs font-semibold text-[#0876CD] hover:underline">
               {dict.common.backToLogin}
@@ -110,8 +156,18 @@ export default function TermsPage() {
 
           <div>
             <h2 className="text-sm font-bold text-[#163D64]">{tm.s5Title}</h2>
+            <p>{tm.s5Body}</p>
+          </div>
+
+          <div>
+            <h2 className="text-sm font-bold text-[#163D64]">{tm.s6Title}</h2>
+            <p>{tm.s6Body}</p>
+          </div>
+
+          <div>
+            <h2 className="text-sm font-bold text-[#163D64]">{tm.s7Title}</h2>
             <p>
-              {tm.s5BodyPrefix} <span className="font-semibold">{contactEmail}</span>.
+              {tm.s7BodyPrefix} <span className="font-semibold">{contactEmail}</span>.
             </p>
             <p className="mt-1.5 text-[11px] text-slate-500">
               {l.tdpseLabel}: <span className="font-semibold text-slate-700">{tdpseNumber}</span>

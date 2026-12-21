@@ -11,9 +11,9 @@ export interface RetentionPurgeSummary {
 }
 
 /**
- * Executes the automated PP 33/2026 Pasal 74-75 retention policy:
+ * Executes the automated retention policy (UU PDP Pasal 43-44, PP 71/2019 & PP 80/2019 Pasal 25):
  * - Anonymizes PII on inactive accounts past the 2-year retention window.
- * - Preserves user IDs and leaves all accounting journals, invoices, and tax
+ * - Preserves user IDs and leaves all accounting journals, invoices, payroll, and tax
  *   archives locked for the mandatory 10-year fiscal retention period.
  */
 export async function runRetentionAutoPurge(db: any = prisma): Promise<RetentionPurgeSummary> {

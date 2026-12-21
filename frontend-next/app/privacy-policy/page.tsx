@@ -2,9 +2,11 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { Download, Printer } from "lucide-react";
 import api from "@/lib/api/axios";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
 import { LanguageSwitcher } from "@/components/i18n/LanguageSwitcher";
+import { downloadElectronicDocumentCopy } from "@/lib/governance/legal-download";
 
 interface ActiveLegalDoc {
   doc_type: string;
@@ -74,9 +76,37 @@ export default function PrivacyPolicyPage() {
   const p = dict.privacyPolicy;
   const l = dict.legalLinks;
 
+  const handleDownloadCopy = () => {
+    downloadElectronicDocumentCopy({
+      filename: `MarkaSuite-Privacy-Policy-v${docVersion}-${locale}.html`,
+      title: p.title,
+      badge: l.documentBadgePrefix,
+      version: docVersion,
+      effectiveDate: effectiveDate ? `${l.effectiveSinceLabel} ${effectiveDate}` : null,
+      entityName,
+      entityAddress,
+      contactEmail,
+      tdpseNumber,
+      downloadedAtLabel: l.downloadedAtLabel,
+      locale,
+      intro: `${p.introBeforeEntity} ${entityName}${entityAddress ? ` (${entityAddress})` : ""} ${p.introDpoPrefix} ${picName} (${contactEmail}).`,
+      sections: [
+        { title: p.s1Title, body: p.s1Body },
+        { title: p.s2Title, body: `${p.s2BodyPrefix} ${entityName} ${p.s2BodyMiddle} ${entityName} ${p.s2BodySuffix}` },
+        { title: p.s3Title, body: p.s3Body },
+        { title: p.s4Title, body: p.s4Body },
+        { title: p.s5Title, body: `${p.s5BodyPrefix} ${l.retentionPolicy}.` },
+        { title: p.s6Title, body: `${p.s6BodyPrefix} ${serverRegion}. ${p.s6BodyMiddle} ${p.s6BodyProtection}` },
+        { title: p.s7Title, body: `${p.s7BodyPrefix} ${entityName} ${p.s7BodySuffix}` },
+        { title: p.s8Title, body: `${p.s8BodyPrefix} ${l.dsrForm} ${p.s8BodyMiddle} ${contactEmail}. ${p.s8BodySuffix}` },
+        { title: p.s9Title, body: `${p.s9BodyPrefix} ${entityName} ${p.s9BodySuffix}` },
+      ],
+    });
+  };
+
   return (
-    <main className="min-h-screen bg-slate-50 py-10 px-4 sm:px-6">
-      <div className="mx-auto max-w-3xl rounded-2xl border border-slate-200 bg-white p-6 sm:p-10 shadow-xs text-slate-800">
+    <main className="min-h-screen bg-slate-50 py-10 px-4 sm:px-6 print:bg-white print:py-0">
+      <div className="mx-auto max-w-3xl rounded-2xl border border-slate-200 bg-white p-6 sm:p-10 shadow-xs text-slate-800 print:border-none print:shadow-none print:p-0">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
           <div>
             <span className="text-xs font-bold uppercase tracking-wider text-[#163D64]">
@@ -85,7 +115,23 @@ export default function PrivacyPolicyPage() {
             </span>
             <h1 className="mt-1 text-2xl font-black text-[#0F172A]">{p.title}</h1>
           </div>
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0 print:hidden">
+            <button
+              type="button"
+              onClick={handleDownloadCopy}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-[#163D64] hover:bg-slate-100 cursor-pointer"
+            >
+              <Download size={13} />
+              {l.downloadCopy}
+            </button>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-[#163D64] hover:bg-slate-100 cursor-pointer"
+            >
+              <Printer size={13} />
+              {l.printSavePdf}
+            </button>
             <LanguageSwitcher />
             <Link href="/login" className="text-xs font-semibold text-[#0876CD] hover:underline">
               {dict.common.backToLogin}

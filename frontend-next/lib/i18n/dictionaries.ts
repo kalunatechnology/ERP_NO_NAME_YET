@@ -77,11 +77,14 @@ const idDictionary = {
     dpoLabel: "PPDP/DPO",
     tdpseLabel: "Nomor TDPSE",
     legalAddressLabel: "Alamat Badan Hukum",
+    downloadCopy: "Unduh Salinan",
+    printSavePdf: "Cetak / Simpan PDF",
+    downloadedAtLabel: "Diunduh pada",
   },
   privacyPolicy: {
     title: "Kebijakan Privasi (Pemberitahuan Privasi UU PDP)",
     introBeforeEntity:
-      "Dokumen ini disusun sesuai Undang-Undang Nomor 27 Tahun 2022 tentang Pelindungan Data Pribadi (UU PDP) (khususnya Pasal 20, 21, 46, 51, dan 56), PP Nomor 71 Tahun 2019 (PP PSTE), Permenkominfo Nomor 5 Tahun 2020, serta UU ITE Nomor 1 Tahun 2024. Kebijakan ini berlaku bagi seluruh pengguna platform MarkaSuite yang diselenggarakan oleh",
+      "Dokumen ini disusun sesuai Undang-Undang Nomor 27 Tahun 2022 tentang Pelindungan Data Pribadi (UU PDP) (khususnya Pasal 4, 20, 21, 46, 51, dan 56), PP Nomor 71 Tahun 2019 (PP PSTE), PP Nomor 80 Tahun 2019 (PP PMSE), Permenkominfo Nomor 5 Tahun 2020 tentang PSE Lingkup Privat, serta UU Nomor 11 Tahun 2008 tentang Informasi dan Transaksi Elektronik sebagaimana telah beberapa kali diubah terakhir dengan UU Nomor 1 Tahun 2024 (UU ITE). Kebijakan ini berlaku bagi seluruh pengguna platform MarkaSuite yang diselenggarakan oleh",
     introDpoPrefix: "dengan kontak resmi Pejabat Pelindungan Data Pribadi (PPDP):",
     s1Title: "1. Legalitas / Dasar Pemrosesan Data Pribadi (Pasal 20 UU PDP)",
     s1Body:
@@ -98,24 +101,24 @@ const idDictionary = {
       "Autentikasi akun, otorisasi akses berbasis modul dan peran, pengelolaan operasional proyek, penjualan, keuangan, pengadaan, dan persediaan, pencatatan jejak audit keamanan, pencegahan penyalahgunaan sistem, serta pemenuhan kewajiban pelaporan resmi.",
     s4Title: "4. Jenis, Relevansi & Rincian Data Pribadi yang Dikumpulkan",
     s4Body:
-      "Kami menerapkan prinsip minimisasi data dan hanya mengumpulkan: (a) data identitas akun yang Anda masukkan atau diberikan oleh Administrator Perusahaan Anda (nama lengkap, alamat surel kerja, jabatan, unit/departemen), (b) data keamanan sesi dan teknis otomatis (sandi terenkripsi, status autentikasi ganda, catatan autentikasi, alamat IP, informasi peramban, dan kuki sesi esensial), serta (c) data transaksi bisnis sesuai modul yang diaktifkan perusahaan Anda. Platform ini ditujukan bagi pengguna korporasi/profesional dewasa dan tidak ditujukan untuk anak di bawah umur (Pasal 25 UU PDP).",
+      "Kami menerapkan prinsip minimisasi data dan hanya mengumpulkan: (a) Data Pribadi Umum berupa identitas akun yang Anda masukkan atau diberikan oleh Administrator Perusahaan Anda (nama lengkap, alamat surel kerja, nomor telepon bisnis, jabatan, unit/departemen), (b) Data Pribadi Spesifik sesuai Pasal 4 ayat (2) UU PDP apabila perusahaan mengaktifkan modul SDM/Penggajian (data keuangan pribadi/gaji, nomor rekening, NPWP, serta dokumen pendukung cuti/sakit yang dilindungi enkripsi dan pembatasan akses ketat), (c) data keamanan sesi dan teknis otomatis (sandi terenkripsi, status autentikasi ganda, catatan autentikasi, alamat IP, informasi peramban, dan kuki sesi esensial), serta (d) data transaksi bisnis sesuai modul yang diaktifkan perusahaan Anda. Platform ini ditujukan bagi pengguna korporasi/profesional dewasa dan tidak ditujukan untuk anak di bawah umur (Pasal 25 UU PDP).",
     s5Title: "5. Jangka Waktu Pemrosesan & Retensi Data",
     s5BodyPrefix:
-      "Pemrosesan berlangsung selama masa berlakunya perjanjian langganan perusahaan Anda. Data akun disimpan selama akun aktif dan hingga 2 tahun setelah penonaktifan untuk keperluan audit; catatan audit keamanan disimpan 5 tahun; sedangkan dokumen faktur, buku besar, dan perpajakan disimpan minimal 10 tahun sesuai ketentuan perpajakan Indonesia (UU KUP). Rincian lengkap tersedia pada",
-    s6Title: "6. Lokasi Penyimpanan & Transfer Data Lintas Negara (Pasal 56 UU PDP)",
+      "Pemrosesan berlangsung selama masa berlakunya perjanjian langganan perusahaan Anda. Data akun disimpan selama akun aktif dan hingga 2 tahun setelah penonaktifan untuk keperluan audit; catatan audit keamanan dan data transaksi non-keuangan disimpan minimal 5 tahun (Pasal 25 ayat 1 huruf b PP 80/2019); sedangkan dokumen faktur, buku besar, penggajian, dan perpajakan disimpan minimal 10 tahun sesuai Pasal 25 ayat 1 huruf a PP 80/2019 dan UU KUP. Rincian lengkap tersedia pada",
+    s6Title: "6. Lokasi Penyimpanan & Transfer Data Lintas Negara (Pasal 56 UU PDP & Pasal 21 PP 71/2019)",
     s6BodyPrefix: "Infrastruktur utama platform beroperasi pada wilayah",
     s6BodyMiddle:
       "Dalam penyelenggaraan layanan, penyelenggara dapat memproses atau mentransfer Data Pribadi melalui penyedia infrastruktur pihak ketiga di luar wilayah Indonesia apabila relevan, meliputi: (a) penyedia layanan komputasi awan dan basis data terkelola (Hostinger, Vercel, Supabase pada wilayah Asia-Pasifik/Global), (b) penyedia gerbang kecerdasan buatan untuk asisten Marbot (OpenRouter / Google Gemini / OpenAI di Amerika Serikat apabila fitur diaktifkan), serta (c) Meta WhatsApp Cloud API apabila perusahaan mengaktifkan integrasi pesan pelanggan.",
     s6BodyProtection:
-      "Sesuai Pasal 56 UU PDP, setiap transfer lintas negara dilindungi melalui: (i) Perjanjian Pemrosesan Data dan klausul kontraktual standar yang mewajibkan kerahasiaan, larangan pelatihan model kecerdasan buatan atas data pelanggan, serta pelaporan insiden awal di bawah 72 jam; (ii) enkripsi transmisi (TLS/HTTPS) dan enkripsi penyimpanan (AES-256-GCM); serta (iii) prinsip minimisasi data dan persetujuan eksplisit Anda.",
-    s7Title: "7. Keamanan Data & Pemberitahuan Kegagalan Pelindungan Data (Pasal 46 UU PDP)",
+      "Sesuai Pasal 56 UU PDP dan Pasal 21 PP 71/2019, setiap pengelolaan dan transfer lintas negara tetap menjamin efektivitas pengawasan dan penegakan hukum di Indonesia serta dilindungi melalui: (i) Perjanjian Pemrosesan Data dan klausul kontraktual standar yang mewajibkan kerahasiaan, larangan pelatihan model kecerdasan buatan atas data pelanggan, serta pelaporan insiden awal di bawah 72 jam; (ii) enkripsi transmisi (TLS/HTTPS) dan enkripsi penyimpanan (AES-256-GCM); serta (iii) prinsip minimisasi data dan persetujuan eksplisit Anda.",
+    s7Title: "7. Keamanan Data & Pemberitahuan Kegagalan Pelindungan Data (Pasal 46 UU PDP & Pasal 24 PP 71/2019)",
     s7BodyPrefix:
-      "Kami menerapkan langkah pengamanan teknis dan organisasional meliputi enkripsi TLS/HTTPS, kuki sesi aman (HttpOnly/Secure/SameSite), pengacakan kata sandi kuat, autentikasi ganda wajib bagi Administrator, isolasi data antar-perusahaan, pembatasan percobaan masuk, serta pencatatan audit. Apabila terjadi kegagalan pelindungan Data Pribadi (insiden kebocoran data),",
+      "Kami menerapkan langkah pengamanan teknis dan organisasional meliputi enkripsi TLS/HTTPS, kuki sesi aman (HttpOnly/Secure/SameSite), pengacakan kata sandi kuat, autentikasi ganda wajib bagi Administrator, isolasi data antar-perusahaan, pembatasan percobaan masuk, serta pencatatan audit. Apabila terjadi kegagalan pelindungan Data Pribadi (insiden kebocoran data) atau gangguan sistem serius,",
     s7BodySuffix:
-      "wajib menyampaikan pemberitahuan tertulis paling lambat 3x24 jam kepada Subjek Data Pribadi terdampak dan lembaga pelindungan data pribadi yang berwenang, mencakup jenis data yang terungkap, kronologi kejadian, serta upaya penanganan dan pemulihan.",
-    s8Title: "8. Hak Subjek Data Pribadi (Tenggat 3x24 Jam) & Pengaduan",
+      "wajib menyampaikan pemberitahuan tertulis paling lambat 3x24 jam kepada Subjek Data Pribadi terdampak dan lembaga pelindungan data pribadi yang berwenang (serta melaporkan pada kesempatan pertama kepada kementerian/lembaga terkait dan aparat penegak hukum sesuai Pasal 24 ayat 3 PP 71/2019), mencakup jenis data yang terungkap, kronologi kejadian, serta upaya penanganan dan pemulihan.",
+    s8Title: "8. Hak Subjek Data Pribadi (Tenggat 3x24 Jam), Delisting & Pengaduan",
     s8BodyPrefix:
-      "Sesuai Pasal 5 sampai Pasal 15 UU PDP, Anda berhak memperoleh informasi, melengkapi/memperbarui/memperbaiki kesalahan data, mengakses dan memperoleh salinan data, mengakhiri pemrosesan/menghapus data, menarik kembali persetujuan opsional, serta menunda atau membatasi pemrosesan secara proporsional. Permintaan dapat diajukan melalui",
+      "Sesuai Pasal 5 sampai Pasal 15 UU PDP, Pasal 15 PP 71/2019, dan Pasal 26 UU ITE, Anda berhak memperoleh informasi, melengkapi/memperbarui/memperbaiki kesalahan data, mengakses dan memperoleh salinan data, mengakhiri pemrosesan/menghapus data (termasuk penghapusan informasi elektronik yang tidak relevan/delisting), menarik kembali persetujuan opsional, mengajukan keberatan atas pengambilan keputusan/pemrosesan otomatis termasuk asisten AI (Pasal 10 UU PDP), serta menunda atau membatasi pemrosesan secara proporsional. Permintaan dapat diajukan melalui",
     s8BodyMiddle: "atau surel resmi PPDP ke",
     s8BodySuffix:
       "Setiap permintaan yang terverifikasi diproses dalam tenggat paling lambat 3x24 jam. Apabila terdapat keberatan atau sengketa, Anda juga berhak menempuh penyelesaian sengketa sesuai ketentuan hukum Republik Indonesia.",
@@ -129,7 +132,7 @@ const idDictionary = {
     title: "Pemberitahuan Kuki & Penyimpanan Peramban",
     introBeforeEntity: "Pemberitahuan ini disusun oleh",
     introAfterEntity:
-      "sesuai UU PDP Nomor 27 Tahun 2022 (Pasal 20 & 21), PP Nomor 71 Tahun 2019 (PP PSTE), dan UU ITE Nomor 1 Tahun 2024 untuk menjelaskan secara transparan penggunaan kuki dan penyimpanan lokal peramban pada platform MarkaSuite.",
+      "sesuai UU PDP Nomor 27 Tahun 2022 (Pasal 20 & 21), PP Nomor 71 Tahun 2019 (PP PSTE), Permenkominfo Nomor 5 Tahun 2020, dan UU Nomor 11 Tahun 2008 tentang ITE sebagaimana diubah terakhir dengan UU Nomor 1 Tahun 2024 untuk menjelaskan secara transparan penggunaan kuki dan penyimpanan lokal peramban pada platform MarkaSuite.",
     s1Title: "1. Kuki Sesi Esensial (Wajib untuk Operasional)",
     s1Body:
       "MarkaSuite hanya menggunakan kuki esensial yang mutlak diperlukan untuk autentikasi, otorisasi peran, dan keamanan sesi (dasar hukum: pelaksanaan perjanjian layanan dan keamanan sistem elektronik):",
@@ -170,15 +173,21 @@ const idDictionary = {
     s2Title: "2. Kelayakan & Keamanan Akun",
     s2Body:
       "Akun pengguna hanya dibuat melalui undangan resmi oleh Administrator Perusahaan atau Super Administrator. Pengguna wajib menjaga kerahasiaan kredensial, tidak membagikan akun kepada pihak lain, dan mengaktifkan Autentikasi Ganda apabila diwajibkan.",
-    s3Title: "3. Penggunaan yang Dilarang",
+    s3Title: "3. Penggunaan yang Dilarang & Tata Kelola Konten (UU ITE & Permenkominfo 5/2020)",
     s3Body:
-      "Pengguna dilarang melakukan akses tidak sah, penyalahgunaan API, pengambilan data otomatis tanpa izin, pengunggahan konten melanggar hukum (UU ITE No. 1/2024), maupun tindakan yang mengganggu integritas data dan ketersediaan sistem.",
-    s4Title: "4. Penghentian & Pembatasan Layanan",
+      "Pengguna dilarang melakukan akses tidak sah, penyalahgunaan API, pengambilan data otomatis tanpa izin, pengunggahan konten melanggar hukum (UU No. 11 Tahun 2008 jo. UU No. 1 Tahun 2024 tentang ITE dan Pasal 9 Permenkominfo No. 5 Tahun 2020), maupun tindakan yang mengganggu integritas data dan ketersediaan sistem. Sesuai Pasal 14–15 Permenkominfo No. 5 Tahun 2020, Penyelenggara menyediakan saluran pelaporan dan wajib menindaklanjuti perintah pemutusan akses konten yang dilarang paling lambat 1x24 jam (atau 4 jam untuk konten mendesak) serta bekerja sama dalam akses pengawasan dan penegakan hukum yang sah (Pasal 21–36 Permenkominfo No. 5 Tahun 2020).",
+    s4Title: "4. Hak Kekayaan Intelektual & Hak Cipta Program Komputer (UU No. 28 Tahun 2014)",
     s4Body:
-      "Administrator berhak menangguhkan atau menonaktifkan akses akun apabila ditemukan pelanggaran keamanan, percobaan akses berulang yang mencurigakan, atau berakhirnya penugasan pengguna pada perusahaan terkait.",
-    s5Title: "5. Hukum yang Berlaku & Identitas PSE",
-    s5BodyPrefix:
-      "Syarat dan Ketentuan ini tunduk pada hukum Republik Indonesia (termasuk KUHPerdata, UU ITE, PP No. 71/2019, serta UU PDP No. 27/2022). Pengaduan layanan dapat disampaikan ke",
+      "Seluruh program komputer MarkaSuite, kode sumber, arsitektur basis data, antarmuka pengguna, merek, logo, dan dokumentasi merupakan ciptaan yang dilindungi Undang-Undang Nomor 28 Tahun 2014 tentang Hak Cipta (Pasal 40 ayat 1 huruf s dan Pasal 59) milik Penyelenggara. Perusahaan Penyewa memperoleh lisensi terbatas, non-eksklusif, dan tidak dapat dipindahtangankan semata-mata untuk operasional internal selama masa langganan aktif. Pengguna dilarang menggandakan, memodifikasi, melakukan rekayasa balik (reverse engineering), dekompilasi, atau mendistribusikan ulang perangkat lunak tanpa izin tertulis (Pasal 9 & Pasal 113 UU Hak Cipta). Seluruh data bisnis dan dokumen yang diunggah Perusahaan Penyewa tetap sepenuhnya menjadi hak milik Perusahaan Penyewa. Laporan dugaan pelanggaran Hak Cipta dapat disampaikan ke kontak resmi di bawah sesuai Pasal 54–56 UU Hak Cipta.",
+    s5Title: "5. Kontrak Elektronik, Transaksi & Layanan Pengaduan (PP No. 80 Tahun 2019 & PP No. 71 Tahun 2019)",
+    s5Body:
+      "Persetujuan elektronik atas Syarat & Ketentuan ini serta perjanjian berlangganan memiliki kekuatan hukum yang sah dan mengikat sebagai Kontrak Elektronik (Pasal 46–48 PP 71/2019 & Pasal 52–53 PP 80/2019). Informasi spesifikasi modul, skema langganan, pembayaran, pembatalan, dan penghentian layanan disampaikan secara transparan sebelum transaksi disepakati. Sesuai Pasal 25 PP 80/2019, bukti transaksi elektronik keuangan disimpan minimal 10 tahun dan transaksi non-keuangan minimal 5 tahun. Layanan pengaduan pengguna/konsumen dilayani melalui kontak resmi Penyelenggara.",
+    s6Title: "6. Penghentian & Pembatasan Layanan",
+    s6Body:
+      "Administrator atau Penyelenggara berhak menangguhkan atau menonaktifkan akses akun apabila ditemukan pelanggaran keamanan, pelanggaran Hak Cipta, pengunggahan konten dilarang, percobaan akses berulang yang mencurigakan, atau berakhirnya penugasan pengguna pada perusahaan terkait.",
+    s7Title: "7. Hukum yang Berlaku & Identitas PSE Lingkup Privat",
+    s7BodyPrefix:
+      "Syarat dan Ketentuan ini tunduk pada hukum Republik Indonesia (meliputi KUHPerdata, UU No. 11 Tahun 2008 jo. UU No. 1 Tahun 2024 tentang ITE, UU No. 27 Tahun 2022 tentang PDP, UU No. 28 Tahun 2014 tentang Hak Cipta, PP No. 71 Tahun 2019, PP No. 80 Tahun 2019, serta Permenkominfo No. 5 Tahun 2020). Pengaduan layanan, HKI, atau konten dilarang dapat disampaikan ke",
   },
   governance: {
     pageTitle: "Pusat Kendali Tata Kelola & Legal",
@@ -241,6 +250,53 @@ const idDictionary = {
       "Seluruh pengguna akan diminta menyetujui ulang dokumen ini saat masuk berikutnya.",
     legalDocPublishButton: "Terbitkan Versi Dokumen",
     legalDocPublishingButton: "Menerbitkan...",
+  },
+  retentionPage: {
+    badgePrefix: "Dokumen Tata Kelola",
+    badgeLaw: "UU PDP Pasal 43–44 & PP 80/2019 Pasal 25",
+    legalBasisPrefix: "Dasar Hukum:",
+    sec1Title: "1. Prinsip Umum Retensi (UU PDP Pasal 43–44 & PP 80/2019 Pasal 25)",
+    sec2Title: "2. Jadwal Masa Retensi & Metode Pemusnahan per Kategori",
+    colCategory: "Kategori Data & ROPA",
+    colSubject: "Subjek Data",
+    colPeriod: "Periode Retensi",
+    colMethod: "Metode Pemusnahan",
+    colOwner: "Penanggung Jawab & Dasar Hukum",
+    sec3Title: "3. Pengecualian & Penahanan Hukum (Legal Hold)",
+  },
+  dsrPage: {
+    badge: "UU PDP • Layanan Hak Subjek Data",
+    title: "Formulir Pengajuan Hak Subjek Data (DSR)",
+    introBeforeSla:
+      "Gunakan formulir ini untuk mengajukan permintaan akses, salinan, koreksi, penghapusan, penarikan persetujuan, atau pembatasan pemrosesan data pribadi Anda. Setiap permintaan memiliki target penyelesaian",
+    slaHighlight: "SLA 3×24 jam (72 jam)",
+    emailRequiredError: "Email pemohon wajib diisi.",
+    submitSuccessToast: "Permintaan Hak Subjek Data (DSR) berhasil dikirim.",
+    submitErrorToast: "Gagal mengirim permintaan DSR.",
+    receiptTitle: "Permintaan DSR Berhasil Dicatat",
+    ticketNumberLabel: "Nomor Tiket",
+    slaEstimateLabel: "Estimasi SLA (3×24 Jam)",
+    maxLabel: "Maks.",
+    hoursUnit: "jam",
+    receiptNotePrefix: "Simpan nomor tiket Anda. Tim DPO",
+    receiptNoteSuffix: "akan menindaklanjuti permintaan Anda sesuai tenggat SLA 3×24 jam.",
+    submitAnotherButton: "Ajukan Permintaan Lain",
+    fieldEmailLabel: "Email Pemohon",
+    fieldEmailPlaceholder: "nama@perusahaan.com",
+    fieldTypeLabel: "Jenis Permintaan Hak Subjek Data",
+    fieldDescLabel: "Rincian Permintaan",
+    fieldDescPlaceholder: "Jelaskan data pribadi yang ingin diakses, disalin, diperbarui, atau dihapus...",
+    submittingButton: "Mengirim Permintaan...",
+    submitButton: "Kirim Permintaan DSR",
+    types: {
+      ACCESS: "Akses Data Pribadi (Pasal 5 & 6 UU PDP)",
+      COPY: "Salinan / Portabilitas Data (Pasal 13 UU PDP)",
+      CORRECTION: "Koreksi / Pembaruan Data (Pasal 7 UU PDP)",
+      DELETION: "Penghapusan / Pemusnahan / Delisting (Pasal 8 UU PDP & Pasal 15 PP 71/2019)",
+      WITHDRAW_CONSENT: "Penarikan Kembali Persetujuan (Pasal 9 UU PDP)",
+      OBJECT_AUTOMATED: "Keberatan atas Pemrosesan Otomatis / AI (Pasal 10 UU PDP)",
+      RESTRICT_PROCESSING: "Penundaan / Pembatasan Pemrosesan (Pasal 11 UU PDP)",
+    },
   },
 };
 
@@ -313,11 +369,14 @@ const enDictionary: Dictionary = {
     dpoLabel: "DPO",
     tdpseLabel: "PSE Registration No.",
     legalAddressLabel: "Registered Legal Address",
+    downloadCopy: "Download Copy",
+    printSavePdf: "Print / Save PDF",
+    downloadedAtLabel: "Downloaded at",
   },
   privacyPolicy: {
     title: "Privacy Policy (Indonesian PDP Law Privacy Notice)",
     introBeforeEntity:
-      "This document is prepared in accordance with Law No. 27 of 2022 on Personal Data Protection (Indonesian PDP Law, specifically Articles 20, 21, 46, 51, and 56), Government Regulation No. 71 of 2019 (PP PSTE), Kominfo Regulation No. 5 of 2020, and Law No. 1 of 2024 (ITE Law). This policy applies to all users of the MarkaSuite platform operated by",
+      "This document is prepared in accordance with Law No. 27 of 2022 on Personal Data Protection (Indonesian PDP Law, specifically Articles 4, 20, 21, 46, 51, and 56), Government Regulation No. 71 of 2019 (PP PSTE), Government Regulation No. 80 of 2019 (PP PMSE), Kominfo Regulation No. 5 of 2020 on Private Electronic System Operators, and Law No. 11 of 2008 on Electronic Information and Transactions as last amended by Law No. 1 of 2024 (ITE Law). This policy applies to all users of the MarkaSuite platform operated by",
     introDpoPrefix: "with official Data Protection Officer (DPO) contact:",
     s1Title: "1. Lawful Basis for Personal Data Processing (Article 20 PDP Law)",
     s1Body:
@@ -334,24 +393,24 @@ const enDictionary: Dictionary = {
       "Account authentication, module and role-based access authorization (RBAC), enterprise operations across projects, sales, finance, procurement, and inventory, security audit logging, abuse prevention, and statutory reporting compliance.",
     s4Title: "4. Categories, Relevance & Details of Collected Personal Data",
     s4Body:
-      "We adhere to data minimization and only collect: (a) account identity data submitted by you or provisioned by your Company Administrator (full name, work email, job title, department), (b) automated session security and technical telemetry (hashed passwords, MFA status, authentication logs, IP address, browser metadata, and strictly necessary session cookies), and (c) business transaction records within enabled modules. This platform is designed for adult corporate/professional users and is not intended for minors (Article 25 PDP Law).",
+      "We adhere to data minimization and only collect: (a) General Personal Data including account identity submitted by you or provisioned by your Company Administrator (full name, work email, business phone, job title, department), (b) Specific/Sensitive Personal Data under Article 4(2) of the PDP Law where a tenant enables HR/Payroll modules (personal financial/payroll data, bank account, tax ID/NPWP, and leave/medical supporting records protected by strict access controls and encryption), (c) automated session security and technical telemetry (hashed passwords, MFA status, authentication logs, IP address, browser metadata, and strictly necessary session cookies), and (d) business transaction records within enabled modules. This platform is designed for adult corporate/professional users and is not intended for minors (Article 25 PDP Law).",
     s5Title: "5. Processing Duration & Data Retention",
     s5BodyPrefix:
-      "Processing continues throughout the active subscription agreement of your organization. Account records are retained while active and up to 2 years after deactivation for audit verification; security audit logs are retained for 5 years; invoices, general ledgers, and tax documents are retained for at least 10 years pursuant to Indonesian tax legislation. Full schedules are available in the",
-    s6Title: "6. Storage Region & Cross-Border Data Transfers (Article 56 PDP Law)",
+      "Processing continues throughout the active subscription agreement of your organization. Account records are retained while active and up to 2 years after deactivation for audit verification; security audit logs and non-financial transaction records are retained for at least 5 years (Article 25(1)(b) PP 80/2019); invoices, general ledgers, payroll, and tax documents are retained for at least 10 years pursuant to Article 25(1)(a) PP 80/2019 and Indonesian tax legislation (UU KUP). Full schedules are available in the",
+    s6Title: "6. Storage Region & Cross-Border Data Transfers (Article 56 PDP Law & Article 21 PP 71/2019)",
     s6BodyPrefix: "Primary platform infrastructure operates in the",
     s6BodyMiddle:
       "region. Where applicable to service delivery, the operator may process or transfer Personal Data via third-party infrastructure providers outside Indonesia, including: (a) managed cloud and database hosting providers (Hostinger, Vercel, Supabase in Asia-Pacific/Global regions), (b) AI/LLM gateways for the Marbot assistant (OpenRouter / Google Gemini / OpenAI in the United States when enabled), and (c) Meta WhatsApp Cloud API when a tenant activates customer messaging integration.",
     s6BodyProtection:
-      "Pursuant to Article 56 of the PDP Law, every cross-border transfer is safeguarded by: (i) Data Processing Agreements and standard contractual clauses mandating confidentiality, prohibiting AI model training on customer data, and requiring initial incident notification under 72 hours; (ii) encryption in transit (TLS/HTTPS) and at rest (AES-256-GCM); and (iii) data minimization and your explicit consent.",
-    s7Title: "7. Data Security & Personal Data Breach Notification (Article 46 PDP Law)",
+      "Pursuant to Article 56 of the PDP Law and Article 21 of PP 71/2019, cross-border processing and transfers preserve effective regulatory supervision and law enforcement in Indonesia and are safeguarded by: (i) Data Processing Agreements and standard contractual clauses mandating confidentiality, prohibiting AI model training on customer data, and requiring initial incident notification under 72 hours; (ii) encryption in transit (TLS/HTTPS) and at rest (AES-256-GCM); and (iii) data minimization and your explicit consent.",
+    s7Title: "7. Data Security & Personal Data Breach Notification (Article 46 PDP Law & Article 24 PP 71/2019)",
     s7BodyPrefix:
-      "We implement technical and organizational safeguards including TLS/HTTPS encryption, HttpOnly/Secure/SameSite session cookies, strong password hashing, mandatory Multi-Factor Authentication (MFA) for Administrators, multi-tenant isolation, login rate limiting, and audit trails. In the event of a Personal Data breach,",
+      "We implement technical and organizational safeguards including TLS/HTTPS encryption, HttpOnly/Secure/SameSite session cookies, strong password hashing, mandatory Multi-Factor Authentication (MFA) for Administrators, multi-tenant isolation, login rate limiting, and audit trails. In the event of a Personal Data breach or serious system failure,",
     s7BodySuffix:
-      "will deliver written notification within 3x24 hours to affected Data Subjects and the competent data protection authority, detailing the exposed data categories, incident chronology, and remediation measures.",
-    s8Title: "8. Data Subject Rights (3x24 Hours SLA) & Complaints",
+      "will deliver written notification within 3x24 hours to affected Data Subjects and the competent data protection authority (and report at the earliest opportunity to relevant ministries and law enforcement under Article 24(3) PP 71/2019), detailing the exposed data categories, incident chronology, and remediation measures.",
+    s8Title: "8. Data Subject Rights (3x24 Hours SLA), Delisting & Complaints",
     s8BodyPrefix:
-      "Under Articles 5 through 15 of the PDP Law, you have the right to be informed, rectify or update inaccurate data, access and obtain a portable copy of your data, request erasure or termination of processing, withdraw optional consent, and restrict processing proportionately. Requests may be submitted via the",
+      "Under Articles 5 through 15 of the PDP Law, Article 15 of PP 71/2019, and Article 26 of the ITE Law, you have the right to be informed, rectify or update inaccurate data, access and obtain a portable copy of your data, request erasure or termination of processing (including delisting of irrelevant electronic information), withdraw optional consent, object to automated decision-making or AI profiling (Article 10 PDP Law), and restrict processing proportionately. Requests may be submitted via the",
     s8BodyMiddle: "or by emailing our DPO at",
     s8BodySuffix:
       "Verified requests are fulfilled within 3x24 hours. If any objection or dispute arises, you also retain the right to pursue dispute resolution under the laws of the Republic of Indonesia.",
@@ -365,7 +424,7 @@ const enDictionary: Dictionary = {
     title: "Cookie & Browser Storage Notice",
     introBeforeEntity: "This notice is issued by",
     introAfterEntity:
-      "in compliance with Law No. 27 of 2022 (Indonesian PDP Law, Articles 20 & 21), Government Regulation No. 71 of 2019 (PP PSTE), and Law No. 1 of 2024 (ITE Law) to transparently explain how cookies and browser storage are used on the MarkaSuite platform.",
+      "in compliance with Law No. 27 of 2022 (Indonesian PDP Law, Articles 20 & 21), Government Regulation No. 71 of 2019 (PP PSTE), Kominfo Regulation No. 5 of 2020, and Law No. 11 of 2008 as last amended by Law No. 1 of 2024 (ITE Law) to transparently explain how cookies and browser storage are used on the MarkaSuite platform.",
     s1Title: "1. Strictly Necessary Session Cookies",
     s1Body:
       "MarkaSuite uses only strictly necessary cookies essential for authentication, role authorization, and session security (legal basis: contract performance and electronic system security):",
@@ -406,15 +465,21 @@ const enDictionary: Dictionary = {
     s2Title: "2. Eligibility & Account Security",
     s2Body:
       "User accounts are provisioned exclusively through official invitations by a Company Administrator or Super Administrator. Users must safeguard credentials, refrain from sharing accounts, and enable Multi-Factor Authentication (MFA) whenever required.",
-    s3Title: "3. Acceptable Use",
+    s3Title: "3. Acceptable Use & Prohibited Content Governance (ITE Law & Kominfo Reg. 5/2020)",
     s3Body:
-      "Users are prohibited from unauthorized access, API abuse, automated scraping, uploading unlawful content (Indonesian ITE Law No. 1/2024), or any action that compromises data integrity or system availability.",
-    s4Title: "4. Service Suspension & Termination",
+      "Users are prohibited from unauthorized access, API abuse, automated scraping, uploading unlawful content (Indonesian Law No. 11 of 2008 as amended by Law No. 1 of 2024 on ITE and Article 9 of Kominfo Reg. 5/2020), or any action that compromises data integrity or system availability. Pursuant to Articles 14–15 of Kominfo Reg. 5/2020, the Operator maintains a reporting channel and acts upon lawful takedown orders within 24 hours (or 4 hours for urgent prohibited content) and cooperates with lawful regulatory supervision and law enforcement access (Articles 21–36 of Kominfo Reg. 5/2020).",
+    s4Title: "4. Intellectual Property & Software Copyright (Law No. 28 of 2014)",
     s4Body:
-      "Administrators reserve the right to suspend or deactivate account access in the event of security violations, suspicious repeated access attempts, or termination of the user's assignment within the company.",
-    s5Title: "5. Governing Law & PSE Identity",
-    s5BodyPrefix:
-      "These Terms and Conditions are governed by the laws of the Republic of Indonesia (including the Civil Code, ITE Law, PP No. 71/2019, and PDP Law No. 27/2022). Service complaints may be directed to",
+      "The MarkaSuite computer program, source code, database architecture, user interface, trademarks, logos, and documentation are protected under Indonesian Copyright Law No. 28 of 2014 (Article 40(1)(s) and Article 59) and remain the exclusive property of the Operator. Tenant Organizations receive a limited, non-exclusive, non-transferable license solely for internal business operations during an active subscription. Copying, modification, reverse engineering, decompilation, or unauthorized redistribution is strictly prohibited (Articles 9 & 113 Copyright Law). All business data and records uploaded by a Tenant Organization remain the sole property of that Tenant Organization. Copyright infringement notices may be submitted to the official contact below under Articles 54–56 of the Copyright Law.",
+    s5Title: "5. Electronic Contracts, Transactions & Consumer Complaints (PP No. 80/2019 & PP No. 71/2019)",
+    s5Body:
+      "Electronic acceptance of these Terms and subscription agreements constitutes a valid and binding Electronic Contract (Articles 46–48 PP 71/2019 & Articles 52–53 PP 80/2019). Module specifications, subscription terms, payment, cancellation, and termination rules are disclosed transparently prior to agreement. Pursuant to Article 25 of PP 80/2019, electronic financial transaction records are retained for at least 10 years and non-financial transaction records for at least 5 years. User and consumer complaints are handled via the Operator's official contact channel.",
+    s6Title: "6. Service Suspension & Termination",
+    s6Body:
+      "Administrators or the Operator reserve the right to suspend or deactivate account access in the event of security violations, copyright infringement, prohibited content uploads, suspicious repeated access attempts, or termination of the user's assignment within the company.",
+    s7Title: "7. Governing Law & Private PSE Identity",
+    s7BodyPrefix:
+      "These Terms and Conditions are governed by the laws of the Republic of Indonesia (including the Civil Code, Law No. 11 of 2008 as amended by Law No. 1 of 2024 on ITE, PDP Law No. 27 of 2022, Copyright Law No. 28 of 2014, PP No. 71 of 2019, PP No. 80 of 2019, and Kominfo Reg. No. 5 of 2020). Service, copyright, or prohibited content complaints may be directed to",
   },
   governance: {
     pageTitle: "Governance & Legal Control Center",
@@ -477,6 +542,53 @@ const enDictionary: Dictionary = {
       "All users will be prompted to re-consent to this document upon their next sign-in.",
     legalDocPublishButton: "Publish Document Version",
     legalDocPublishingButton: "Publishing...",
+  },
+  retentionPage: {
+    badgePrefix: "Governance Document",
+    badgeLaw: "PDP Law Art. 43–44 & GR 80/2019 Art. 25",
+    legalBasisPrefix: "Legal Basis:",
+    sec1Title: "1. General Retention Principles (PDP Law Art. 43–44 & GR 80/2019 Art. 25)",
+    sec2Title: "2. Retention Schedule & Disposal Methods by Category",
+    colCategory: "Data Category & ROPA",
+    colSubject: "Data Subjects",
+    colPeriod: "Retention Period",
+    colMethod: "Disposal Method",
+    colOwner: "Data Owner & Legal Basis",
+    sec3Title: "3. Exceptions & Legal Hold",
+  },
+  dsrPage: {
+    badge: "PDP Law • Data Subject Rights Portal",
+    title: "Data Subject Rights (DSR) Request Form",
+    introBeforeSla:
+      "Use this form to submit a request to access, obtain a copy, rectify, erase, withdraw consent, or restrict processing of your personal data. Every verified request has a target resolution of",
+    slaHighlight: "3×24 hours (72 hours) SLA",
+    emailRequiredError: "Requester email is required.",
+    submitSuccessToast: "Data Subject Rights (DSR) request submitted successfully.",
+    submitErrorToast: "Failed to submit DSR request.",
+    receiptTitle: "DSR Request Recorded Successfully",
+    ticketNumberLabel: "Ticket Number",
+    slaEstimateLabel: "SLA Deadline (3×24 Hours)",
+    maxLabel: "Due by",
+    hoursUnit: "hours",
+    receiptNotePrefix: "Please save your ticket number. Our DPO team",
+    receiptNoteSuffix: "will follow up on your request within the 3×24 hours SLA.",
+    submitAnotherButton: "Submit Another Request",
+    fieldEmailLabel: "Requester Email",
+    fieldEmailPlaceholder: "name@company.com",
+    fieldTypeLabel: "Data Subject Request Type",
+    fieldDescLabel: "Request Details",
+    fieldDescPlaceholder: "Describe the personal data you wish to access, copy, rectify, or erase...",
+    submittingButton: "Submitting Request...",
+    submitButton: "Submit DSR Request",
+    types: {
+      ACCESS: "Access Personal Data (Articles 5 & 6 PDP Law)",
+      COPY: "Data Copy / Portability (Article 13 PDP Law)",
+      CORRECTION: "Rectification / Update (Article 7 PDP Law)",
+      DELETION: "Erasure / Disposal / Delisting (Article 8 PDP Law & Article 15 GR 71/2019)",
+      WITHDRAW_CONSENT: "Withdraw Consent (Article 9 PDP Law)",
+      OBJECT_AUTOMATED: "Object to Automated / AI Processing (Article 10 PDP Law)",
+      RESTRICT_PROCESSING: "Delay / Restrict Processing (Article 11 PDP Law)",
+    },
   },
 };
 
