@@ -62,7 +62,7 @@ export async function runRetentionAutoPurge(db: any = prisma): Promise<Retention
         { last_login_at: null, date_joined: { lt: twoYearsAgo } },
       ],
     },
-    select: { id: string; email: true },
+    select: { id: true, email: true },
     take: 100,
   });
 

@@ -25,7 +25,8 @@ const REQUIRED_ROPA_KEYS = [
 ] as const;
 
 async function runTests() {
-  assert.ok(Array.isArray(ROPA_RECORDS) && ROPA_RECORDS.length >= 2, 'ROPA_RECORDS must contain records');
+  assert.ok(Array.isArray(ROPA_RECORDS) && ROPA_RECORDS.length >= 8, 'ROPA_RECORDS must contain 8 core processing records');
+  assert.ok(ROPA_RECORDS.some((r) => r.id === 'ROPA-08'), 'ROPA_RECORDS must include ROPA-08 (HR/Payroll Specific Data)');
   for (const record of ROPA_RECORDS) {
     for (const key of REQUIRED_ROPA_KEYS) {
       const value = (record as Record<string, unknown>)[key];
@@ -55,6 +56,7 @@ async function runTests() {
   assert.ok(adminPaths.includes('/dsr'));
   assert.ok(adminPaths.includes('/dsr/:id'));
   assert.ok(adminPaths.includes('/consents'));
+  assert.ok(adminPaths.includes('/legal-holds'));
 
   const origExecute = prisma.$executeRawUnsafe;
   const origQuery = prisma.$queryRawUnsafe;

@@ -279,3 +279,26 @@ Seluruh pembaruan di bawah ini sudah ditulis ke file source code pada sesi ini:
 5. **Pencatatan Hak Cipta ke DJKI & SOP Penanganan Insiden 3×24 Jam**:
    - Mendaftarkan karya Program Komputer ke **DJKI Kemenkumham** (**UU 28/2014 Pasal 64**) sebagai bukti kepemilikan resmi, serta menyiapkan SOP tertulis untuk pelaporan kegagalan pelindungan data **maksimal 3×24 jam** (**UU PDP Pasal 46**) dan *take-down* konten **1×24 jam / 4 jam** (**Permenkominfo 5/2020 Pasal 15–16**).
 
+---
+
+## Bagian 8: Hasil Audit Ulang Pasca-Update
+
+Audit ulang dilakukan terhadap seluruh perubahan kode backend, frontend, dan unit test tata kelola (`governance`) untuk memastikan kesesuaiannya dengan 6 regulasi di `legal_marka`.
+
+### 8.1. Hasil Evaluasi Kepatuhan per Regulasi
+
+| Regulasi (`legal_marka`) | Status Kepatuhan Teknis (Kode) | Bukti Implementasi di Sistem | Sisa Kewajiban Non-Kode (Wajib Go-Live) |
+|---|---|---|---|
+| **UU No. 27/2022 (UU PDP)** | **Terpenuhi di Kode** | 7 hak DSR lengkap (`/dsr`, `/account/privacy`), SLA 72 jam, otomasi `ai_opt_out` (Pasal 10) & `processing_restricted` (Pasal 11), `user_id` consent ledger ter-relasi, modal *re-consent* global (`AppShell.tsx`), ROPA 8 kategori (`ROPA-01`–`ROPA-08`), *auto-purge* + `gov_legal_hold`, ekspor JSON diperluas (`/my/data-export`). | Terbitkan dokumen `v1.1` material di `/administration/governance`, tandatangani DPA B2B & Sub-prosesor (Pasal 51 & 56), siapkan SOP kebocoran 3×24 jam (Pasal 46). |
+| **PP No. 71/2019 (PP PSTE)** | **Terpenuhi di Kode** | Launch Gate memeriksa TDPSE, `ERP_ENFORCE_ADMIN_MFA`, cookie `HttpOnly/Secure/SameSite`, `pse_contact_and_domicile`, *audit trail* (`core_audit_event`), serta kontrak berbahasa Indonesia. | Aktifkan `NODE_ENV=production` & `ERP_ENFORCE_ADMIN_MFA=true` di `.env` produksi; isi identitas & alamat resmi di `/administration/governance`. |
+| **Permenkominfo No. 5/2020 (PSE Privat)** | **Terpenuhi di Kode** | `/terms` Pasal 3 memuat komitmen *Notice & Takedown* **1×24 jam / 4 jam mendesak** & akses pengawasan; `evaluateLaunchReadiness()` memvalidasi format TDPSE & Narahubung. | Daftarkan platform di **OSS Komdigi** untuk memperoleh **Nomor TDPSE** resmi sebelum status diubah ke `published`. |
+| **PP No. 80/2019 (PP PMSE)** | **Terpenuhi di Kode** | Jadwal retensi diselaraskan (**10 tahun** keuangan, **min. 5 tahun** non-keuangan pada `RET-02`, `RET-04`, `RET-08`); `/terms` & `/privacy-policy` dilengkapi tombol **Unduh Salinan (.html)** & **Cetak / Simpan PDF** (Pasal 56). | Pastikan alamat usaha riil & kontak pengaduan aktif terisi pada `gov_website_state` (Pasal 13 & 27). |
+| **UU No. 11/2008 jo. 1/2024 (UU ITE)** | **Terpenuhi di Kode** | Pencatatan persetujuan eksplisit + IP + User-Agent + SHA-256 hash dokumen di `gov_consent_ledger`; proteksi akses & jejak audit elektronik. | Pertahankan arsip persetujuan & *audit trail* sesuai masa retensi wajib (min. 5 tahun). |
+| **UU No. 28/2014 (Hak Cipta)** | **Terpenuhi di Kode** | `/terms` Pasal 4 mencantumkan perlindungan Hak Cipta Program Komputer **50 tahun**, larangan penggandaan/*reverse engineering*, serta penegasan kepemilikan data klien. | Ajukan pencatatan Program Komputer MarkaSuite ke **e-HakCipta DJKI** (Pasal 64) untuk memperoleh surat pencatatan resmi. |
+
+### 8.2. Catatan Audit Ulang & Verifikasi Akhir
+1. **Keselarasan Unit Test**: [governance-readiness.unit.ts](file:///D:/projectku/Arsalynt/erp/brain%20strorming/ERP_NO_NAME_YET/backend-express/tests/governance-readiness.unit.ts) sudah diselaraskan untuk ikut memverifikasi `ROPA-08` dan rute `/legal-holds`.
+2. **Halaman Publik Dual-Bahasa**: Kelima halaman publik (`/privacy-policy`, `/terms`, `/cookie-policy`, `/retention-policy`, `/dsr`) kini seluruhnya mendukung Bahasa Indonesia dan Bahasa Inggris (`id` & `en`) melalui `dictionaries.ts`.
+3. **Catatan Minor Opsional**: Halaman `/cookie-policy` belum diberi tombol unduh salinan seperti `/terms` dan `/privacy-policy` (opsional karena sifatnya pemberitahuan teknis cookie, bukan kontrak utama).
+4. **Status Verifikasi Eksekusi**: Uji kompilasi dan unit test (`npx tsc --noEmit` & `npx tsx tests/governance-readiness.unit.ts`) **wajib Anda jalankan** di terminal lokal sebelum *deployment* produksi.
+
