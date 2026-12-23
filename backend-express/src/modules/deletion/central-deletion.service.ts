@@ -406,7 +406,94 @@ export const CentralDeletionService = {
       );
     }
 
-    await prisma.core_tenant.delete({ where: { id: tenantId } });
+    const escapedTenantId = tenantId.replace(/'/g, "''");
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(`
+        DO $$
+        DECLARE
+          v_tenant_id TEXT := '${escapedTenantId}';
+          v_pass INT;
+          v_changed BOOLEAN;
+          v_fk RECORD;
+          v_child RECORD;
+        BEGIN
+          FOR v_pass IN 1..4 LOOP
+            v_changed := FALSE;
+
+            FOR v_fk IN
+              SELECT
+                cl.relname::text AS tbl,
+                att.attname::text AS col,
+                att.attnotnull AS is_not_null
+              FROM pg_constraint con
+              JOIN pg_class cl ON cl.oid = con.conrelid
+              JOIN pg_namespace ns ON ns.oid = cl.relnamespace
+              JOIN pg_class ref_cl ON ref_cl.oid = con.confrelid
+              JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = con.conkey[1]
+              WHERE con.contype = 'f'
+                AND ns.nspname = 'public'
+                AND ref_cl.relname = 'core_tenant'
+                AND cl.relname NOT IN ('core_tenant', 'core_company', 'gov_deletion_audit_log')
+                AND array_length(con.conkey, 1) = 1
+            LOOP
+              IF NOT v_fk.is_not_null THEN
+                -- Preserve users and historical audit records by detaching nullable tenant_id
+                BEGIN
+                  EXECUTE format(
+                    'UPDATE public.%I SET %I = NULL WHERE %I::text = $1',
+                    v_fk.tbl, v_fk.col, v_fk.col
+                  ) USING v_tenant_id;
+                  IF FOUND THEN v_changed := TRUE; END IF;
+                EXCEPTION WHEN OTHERS THEN
+                  -- Ignore and retry on next pass if constrained
+                END;
+              ELSE
+                -- Delete grandchildren of NOT NULL tenant-owned config/child tables first
+                FOR v_child IN
+                  SELECT
+                    cl.relname::text AS child_tbl,
+                    att.attname::text AS child_col,
+                    ref_att.attname::text AS parent_col
+                  FROM pg_constraint con
+                  JOIN pg_class cl ON cl.oid = con.conrelid
+                  JOIN pg_namespace ns ON ns.oid = cl.relnamespace
+                  JOIN pg_class ref_cl ON ref_cl.oid = con.confrelid
+                  JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = con.conkey[1]
+                  JOIN pg_attribute ref_att ON ref_att.attrelid = con.confrelid AND ref_att.attnum = con.confkey[1]
+                  WHERE con.contype = 'f'
+                    AND ns.nspname = 'public'
+                    AND ref_cl.relname = v_fk.tbl
+                    AND cl.relname NOT IN (v_fk.tbl, 'core_tenant', 'core_company', 'gov_deletion_audit_log')
+                    AND array_length(con.conkey, 1) = 1
+                LOOP
+                  BEGIN
+                    EXECUTE format(
+                      'DELETE FROM public.%I WHERE %I::text IN (SELECT %I::text FROM public.%I WHERE %I::text = $1)',
+                      v_child.child_tbl, v_child.child_col, v_child.parent_col, v_fk.tbl, v_fk.col
+                    ) USING v_tenant_id;
+                    IF FOUND THEN v_changed := TRUE; END IF;
+                  EXCEPTION WHEN OTHERS THEN
+                  END;
+                END LOOP;
+
+                BEGIN
+                  EXECUTE format(
+                    'DELETE FROM public.%I WHERE %I::text = $1',
+                    v_fk.tbl, v_fk.col
+                  ) USING v_tenant_id;
+                  IF FOUND THEN v_changed := TRUE; END IF;
+                EXCEPTION WHEN OTHERS THEN
+                END;
+              END IF;
+            END LOOP;
+
+            EXIT WHEN NOT v_changed;
+          END LOOP;
+        END $$;
+      `);
+
+      await tx.core_tenant.delete({ where: { id: tenantId } });
+    }, { timeout: 30000, maxWait: 10000 });
 
     const audit = await recordImmutableDeletionAudit({
       channel: 'ADMIN',
