@@ -245,92 +245,111 @@ export const CentralDeletionService = {
       );
     }
 
-    // Eksekusi pembersihan seluruh relasi FK (anak & cucu) langsung di engine PostgreSQL
-    // dalam 1 round-trip PL/pgSQL agar super cepat (< 1 detik) dan tidak pernah timeout di Hostinger/Supabase.
+    // Eksekusi pembersihan seluruh relasi FK (anak, cucu, cicit hingga level 6)
+    // langsung di engine PostgreSQL dalam 1 round-trip PL/pgSQL.
     const escapedCompanyId = companyId.replace(/'/g, "''");
     await prisma.$transaction(async (tx) => {
       await tx.$executeRawUnsafe(`
         DO $$
         DECLARE
           v_company_id TEXT := '${escapedCompanyId}';
+          v_depth INT;
           v_pass INT;
           v_deleted_any BOOLEAN;
           v_rec RECORD;
-          v_child RECORD;
         BEGIN
-          FOR v_pass IN 1..6 LOOP
-            v_deleted_any := FALSE;
+          CREATE TEMP TABLE IF NOT EXISTS _del_graph (
+            depth INT NOT NULL,
+            tbl TEXT NOT NULL,
+            where_sql TEXT NOT NULL,
+            PRIMARY KEY (tbl, where_sql)
+          ) ON COMMIT DROP;
+          TRUNCATE TABLE _del_graph;
 
+          -- Depth 1: semua tabel yang langsung memiliki company_id atau FK ke core_company
+          FOR v_rec IN
+            SELECT DISTINCT table_name::text AS tbl, column_name::text AS col FROM (
+              SELECT c.table_name::text AS table_name, c.column_name::text AS column_name
+              FROM information_schema.columns c
+              JOIN information_schema.tables t
+                ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+              WHERE c.table_schema = 'public'
+                AND t.table_type = 'BASE TABLE'
+                AND c.column_name = 'company_id'
+                AND c.table_name NOT IN ('core_company', 'gov_deletion_audit_log')
+              UNION
+              SELECT cl.relname::text, att.attname::text
+              FROM pg_constraint con
+              JOIN pg_class cl ON cl.oid = con.conrelid
+              JOIN pg_namespace ns ON ns.oid = cl.relnamespace
+              JOIN pg_class ref_cl ON ref_cl.oid = con.confrelid
+              JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = ANY(con.conkey)
+              WHERE con.contype = 'f'
+                AND ns.nspname = 'public'
+                AND ref_cl.relname = 'core_company'
+                AND cl.relname NOT IN ('core_company', 'gov_deletion_audit_log')
+            ) base_refs
+          LOOP
+            INSERT INTO _del_graph (depth, tbl, where_sql)
+            VALUES (1, v_rec.tbl, format('%I::text = %L', v_rec.col, v_company_id))
+            ON CONFLICT DO NOTHING;
+          END LOOP;
+
+          -- Ekspansi rekursif anak, cucu, cicit (Depth 2..6) melalui pg_constraint
+          FOR v_depth IN 1..5 LOOP
             FOR v_rec IN
-              SELECT DISTINCT table_name::text AS tbl, column_name::text AS col FROM (
-                SELECT c.table_name::text AS table_name, c.column_name::text AS column_name
-                FROM information_schema.columns c
-                JOIN information_schema.tables t
-                  ON t.table_schema = c.table_schema AND t.table_name = c.table_name
-                WHERE c.table_schema = 'public'
-                  AND t.table_type = 'BASE TABLE'
-                  AND c.column_name = 'company_id'
-                  AND c.table_name NOT IN ('core_company', 'gov_deletion_audit_log')
-                UNION
-                SELECT cl.relname::text, att.attname::text
-                FROM pg_constraint con
-                JOIN pg_class cl ON cl.oid = con.conrelid
-                JOIN pg_namespace ns ON ns.oid = cl.relnamespace
-                JOIN pg_class ref_cl ON ref_cl.oid = con.confrelid
-                JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = ANY(con.conkey)
-                WHERE con.contype = 'f'
-                  AND ns.nspname = 'public'
-                  AND ref_cl.relname = 'core_company'
-                  AND cl.relname NOT IN ('core_company', 'gov_deletion_audit_log')
-              ) refs
+              SELECT DISTINCT
+                cl.relname::text AS child_tbl,
+                att.attname::text AS child_col,
+                ref_att.attname::text AS parent_col,
+                g.tbl AS parent_tbl,
+                g.where_sql AS parent_where
+              FROM _del_graph g
+              JOIN pg_class ref_cl ON ref_cl.relname = g.tbl
+              JOIN pg_namespace ref_ns ON ref_ns.oid = ref_cl.relnamespace AND ref_ns.nspname = 'public'
+              JOIN pg_constraint con ON con.confrelid = ref_cl.oid AND con.contype = 'f'
+              JOIN pg_class cl ON cl.oid = con.conrelid
+              JOIN pg_namespace ns ON ns.oid = cl.relnamespace AND ns.nspname = 'public'
+              JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = con.conkey[1]
+              JOIN pg_attribute ref_att ON ref_att.attrelid = con.confrelid AND ref_att.attnum = con.confkey[1]
+              WHERE g.depth = v_depth
+                AND cl.relname NOT IN ('core_company', 'gov_deletion_audit_log')
+                AND array_length(con.conkey, 1) = 1
+                AND cl.relname <> g.tbl
             LOOP
-              -- Hapus cucu yang mereferensikan baris milik company ini
-              FOR v_child IN
-                SELECT
-                  cl.relname::text AS child_tbl,
-                  att.attname::text AS child_col,
-                  ref_att.attname::text AS parent_col
-                FROM pg_constraint con
-                JOIN pg_class cl ON cl.oid = con.conrelid
-                JOIN pg_namespace ns ON ns.oid = cl.relnamespace
-                JOIN pg_class ref_cl ON ref_cl.oid = con.confrelid
-                JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = con.conkey[1]
-                JOIN pg_attribute ref_att ON ref_att.attrelid = con.confrelid AND ref_att.attnum = con.confkey[1]
-                WHERE con.contype = 'f'
-                  AND ns.nspname = 'public'
-                  AND ref_cl.relname = v_rec.tbl
-                  AND cl.relname NOT IN (v_rec.tbl, 'core_company', 'gov_deletion_audit_log')
-                  AND array_length(con.conkey, 1) = 1
-              LOOP
-                BEGIN
-                  EXECUTE format(
-                    'DELETE FROM public.%I WHERE %I::text IN (SELECT %I::text FROM public.%I WHERE %I::text = $1)',
-                    v_child.child_tbl, v_child.child_col, v_child.parent_col, v_rec.tbl, v_rec.col
-                  ) USING v_company_id;
-                  IF FOUND THEN v_deleted_any := TRUE; END IF;
-                EXCEPTION WHEN OTHERS THEN
-                  -- Lanjut ke pass berikutnya jika masih ada FK silang
-                END;
-              END LOOP;
+              INSERT INTO _del_graph (depth, tbl, where_sql)
+              VALUES (
+                v_depth + 1,
+                v_rec.child_tbl,
+                format(
+                  '%I::text IN (SELECT %I::text FROM public.%I WHERE %s)',
+                  v_rec.child_col, v_rec.parent_col, v_rec.parent_tbl, v_rec.parent_where
+                )
+              )
+              ON CONFLICT DO NOTHING;
+            END LOOP;
+          END LOOP;
 
+          -- Hapus dari level terdalam (depth DESC) menuju core_company
+          FOR v_pass IN 1..8 LOOP
+            v_deleted_any := FALSE;
+            FOR v_rec IN
+              SELECT tbl, where_sql FROM _del_graph ORDER BY depth DESC, tbl ASC
+            LOOP
               BEGIN
-                EXECUTE format(
-                  'DELETE FROM public.%I WHERE %I::text = $1',
-                  v_rec.tbl, v_rec.col
-                ) USING v_company_id;
+                EXECUTE format('DELETE FROM public.%I WHERE %s', v_rec.tbl, v_rec.where_sql);
                 IF FOUND THEN v_deleted_any := TRUE; END IF;
               EXCEPTION WHEN OTHERS THEN
-                -- Lanjut ke pass berikutnya setelah tabel dependen terhapus
+                -- Lanjut ke pass berikutnya jika masih ada FK silang di kedalaman yang sama
               END;
             END LOOP;
-
             EXIT WHEN NOT v_deleted_any;
           END LOOP;
         END $$;
       `);
 
       await tx.core_company.delete({ where: { id: companyId } });
-    }, { timeout: 45000, maxWait: 10000 });
+    }, { timeout: 60000, maxWait: 10000 });
 
     const audit = await recordImmutableDeletionAudit({
       channel: params.channel,
