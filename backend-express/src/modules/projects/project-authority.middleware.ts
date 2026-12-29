@@ -13,6 +13,9 @@ const SELF_SERVICE_MUTATIONS: Array<{ path: RegExp; methods?: string[] }> = [
   { path: /^\/daily-tasks\/[^/]+\/?$/, methods: ['PUT', 'PATCH', 'DELETE'] },
   { path: /^\/task-transfers\/[^/]+\/cancel\/?$/, methods: ['POST'] },
   { path: /^\/timesheets(?:\/[^/]+)?\/?$/ },
+  // Project members may contribute resource documents/links; enforceProjectBoundary
+  // still requires project view access. Deleting resources stays PM/PIC-only.
+  { path: /^\/projects\/[^/]+\/resources\/?$/, methods: ['POST'] },
 ];
 
 function matchesSelfService(path: string, method: string): boolean {

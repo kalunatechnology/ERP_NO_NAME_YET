@@ -898,7 +898,11 @@ const enforceProjectBoundary = async (req: Request, _res: Response, next: NextFu
       .includes(activeRole as RoleCode) && !req.moduleAccess?.delegated;
     const isAuthorityRead = ['GET', 'HEAD', 'OPTIONS'].includes(req.method)
       && /\/(authority|supervisor)\/?$|\/resources(?:\/[^/]+\/download)?\/?$/.test(req.path);
-    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) || (isOperationalUser && !isAuthorityRead)) {
+    // Any project member with view access may add resource documents/links.
+    const isResourceContribution = req.method === 'POST' && /\/resources\/?$/.test(req.path);
+    if (isResourceContribution) {
+      await ProjectsService.assertCanViewProject(req.user, req.params.id, companyId);
+    } else if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) || (isOperationalUser && !isAuthorityRead)) {
       // Personal task visibility is served through the staff projection. Full
       // project-detail endpoints are reserved for project managers; assigned
       // users may read resource links and authority metadata without receiving

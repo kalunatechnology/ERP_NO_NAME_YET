@@ -732,6 +732,8 @@ export default function ProjectsClient() {
   const canUpdateProject = useMemo(() => canPerform("project:update", userRole, { enabledModules: user?.enabled_modules, moduleAccess: user?.module_access }), [userRole, user?.enabled_modules, user?.module_access]);
   const canManageSelectedProject = allowsProjectManagement && Boolean(selectedAuthority?.can_manage_project);
   const canUpdateSelectedProject = canManageSelectedProject;
+  // Semua anggota yang dapat melihat proyek boleh menambah resource; hapus tetap khusus PM/PIC.
+  const canAddProjectResource = Boolean(selectedProject) && (!projectModuleOverride || projectModuleOverride.allow_write);
   const canAssignProjectDepartment = allowsProjectManagement && canManageSelectedProject;
   // Financial data (biaya, dana, billing) hanya terlihat untuk role tertentu.
   // Array literal di bawah digunakan sebagai second-layer guard di frontend
@@ -3190,7 +3192,7 @@ export default function ProjectsClient() {
           </div>
           <p className="-mt-2 text-2xs text-text-secondary">Tautan pada deskripsi, target, dan output Main Task, Weekly Task, serta Daily Task akan muncul otomatis di sini.</p>
 
-          {canManageSelectedProject && (
+          {canAddProjectResource && (
             <div className="rounded-xl border border-text-tertiary bg-gray-50/70 p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-bold text-text-primary">Tambahkan dokumen atau tautan</div>
