@@ -7,7 +7,7 @@
  */
 "use client";
 
-import { FormEvent, useState, useMemo } from "react";
+import { FormEvent, useEffect, useState, useMemo } from "react";
 import {
   Building2,
   Plus,
@@ -114,10 +114,33 @@ export function CompanyManagement({
   const [legalName, setLegalName] = useState("");
   const [businessCategory, setBusinessCategory] = useState("General");
   const [taxNumber, setTaxNumber] = useState("");
+  const [baseCurrencyCode, setBaseCurrencyCode] = useState("IDR");
+  const [currencies, setCurrencies] = useState<Array<{ id?: string; currency_code: string; currency_name: string; symbol?: string }>>([
+    { currency_code: "IDR", currency_name: "Indonesian Rupiah", symbol: "Rp" },
+    { currency_code: "USD", currency_name: "US Dollar", symbol: "$" },
+    { currency_code: "SGD", currency_name: "Singapore Dollar", symbol: "S$" },
+    { currency_code: "EUR", currency_name: "Euro", symbol: "€" },
+    { currency_code: "MYR", currency_name: "Malaysian Ringgit", symbol: "RM" },
+  ]);
   const [modulePreset, setModulePreset] = useState<"STANDARD" | "ALL" | "MINIMAL" | "NONE">("STANDARD");
   const [assignAdmin, setAssignAdmin] = useState(false);
   const [initialAdminId, setInitialAdminId] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .get("/api/v1/core/currencies")
+      .then((res) => {
+        if (!active) return;
+        const rows = Array.isArray(res.data?.results) ? res.data.results : [];
+        if (rows.length > 0) setCurrencies(rows);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Form states for Edit Company
   const [editLegalName, setEditLegalName] = useState("");
@@ -206,6 +229,7 @@ export function CompanyManagement({
         legal_name: cleanName,
         business_category: businessCategory.trim() || "General",
         tax_number: taxNumber.trim() || "-",
+        base_currency_code: baseCurrencyCode || "IDR",
         status: "ACTIVE",
         module_preset: modulePreset,
         initial_admin_user_id: assignAdmin && initialAdminId ? initialAdminId : undefined,
@@ -587,6 +611,24 @@ export function CompanyManagement({
                 className="mt-1.5 h-10 w-full rounded-xl border border-[#E2E8F0] px-3.5 text-sm font-mono text-[#0F172A] outline-none transition focus:border-[#163D64]"
               />
             </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-[#475569]">
+              Mata Uang Dasar (Base Currency) <span className="text-red-500">*</span>
+            </label>
+            <select
+              value={baseCurrencyCode}
+              onChange={(e) => setBaseCurrencyCode(e.target.value)}
+              className="mt-1.5 h-10 w-full rounded-xl border border-[#E2E8F0] px-3 text-sm text-[#0F172A] outline-none transition focus:border-[#163D64]"
+              required
+            >
+              {currencies.map((cur) => (
+                <option key={cur.currency_code} value={cur.currency_code}>
+                  {cur.currency_code} — {cur.currency_name} {cur.symbol ? `(${cur.symbol})` : ""}
+                </option>
+              ))}
+            </select>
           </div>
 
           {/* Preset Modul Awal */}

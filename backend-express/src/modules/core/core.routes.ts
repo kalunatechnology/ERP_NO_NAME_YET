@@ -364,6 +364,19 @@ coreRouter.put('/companies/:id/modules/:moduleCode', authenticate, handleSetComp
 
 // Company Bootstrap & Bulk Module Provisioning (Super Admin exclusive)
 /**
+ * GET route handler: `/currencies`.
+ * Lists available master currencies (auto-ensuring standard currencies if empty).
+ */
+coreRouter.get('/currencies', authenticate, async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const results = await CoreService.listOrEnsureCurrencies();
+    res.json({ success: true, results });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
  * POST route handler: `/companies/bootstrap`.
  * Super Admin creates a company, initial currency, module presets, and initial admin in one step.
  */

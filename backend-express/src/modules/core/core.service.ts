@@ -766,6 +766,34 @@ export class CoreService {
     }
   }
 
+  static async listOrEnsureCurrencies() {
+    const standardCurrencies = [
+      { currency_code: 'IDR', currency_name: 'Indonesian Rupiah', symbol: 'Rp', decimal_places: 2 },
+      { currency_code: 'USD', currency_name: 'US Dollar', symbol: '$', decimal_places: 2 },
+      { currency_code: 'SGD', currency_name: 'Singapore Dollar', symbol: 'S$', decimal_places: 2 },
+      { currency_code: 'EUR', currency_name: 'Euro', symbol: '€', decimal_places: 2 },
+      { currency_code: 'MYR', currency_name: 'Malaysian Ringgit', symbol: 'RM', decimal_places: 2 },
+    ];
+    let existing = await prisma.master_currency.findMany({
+      orderBy: { currency_code: 'asc' },
+    });
+    const existingCodes = new Set(existing.map((c) => String(c.currency_code).toUpperCase()));
+    const missing = standardCurrencies.filter((c) => !existingCodes.has(c.currency_code));
+    if (missing.length > 0) {
+      for (const cur of missing) {
+        await prisma.master_currency
+          .create({
+            data: { id: crypto.randomUUID(), ...cur },
+          })
+          .catch(() => {});
+      }
+      existing = await prisma.master_currency.findMany({
+        orderBy: { currency_code: 'asc' },
+      });
+    }
+    return existing;
+  }
+
   /**
    * Bootstraps a new company entity under a tenant with initial currency,
    * module presets, and optional initial company admin assignment.
@@ -777,6 +805,7 @@ export class CoreService {
       legal_name: string;
       business_category?: string;
       tax_number?: string;
+      base_currency_code?: string;
       status?: string;
       module_preset?: 'ALL' | 'STANDARD' | 'MINIMAL' | 'NONE';
       initial_admin_user_id?: string;
@@ -835,10 +864,17 @@ export class CoreService {
       throw new ValidationError(`Kode perusahaan "${cleanCode}" sudah digunakan di tenant ini.`);
     }
 
-    const idrCurrency = await prisma.master_currency.findFirst({
-      where: { currency_code: 'IDR' },
-    });
-    if (!idrCurrency) throw new ValidationError('Master currency IDR belum tersedia.');
+    const requestedCurrencyCode = String(data.base_currency_code || 'IDR').trim().toUpperCase();
+    if (!/^[A-Z]{3,6}$/.test(requestedCurrencyCode)) {
+      throw new ValidationError('Kode mata uang dasar tidak valid (contoh: IDR, USD, SGD).');
+    }
+    const availableCurrencies = await this.listOrEnsureCurrencies();
+    const selectedCurrency = availableCurrencies.find(
+      (c) => String(c.currency_code).toUpperCase() === requestedCurrencyCode,
+    );
+    if (!selectedCurrency) {
+      throw new ValidationError(`Master currency "${requestedCurrencyCode}" belum tersedia di sistem.`);
+    }
 
     let initialAdmin: { id: string; tenant_id: string | null } | null = null;
     if (data.initial_admin_user_id) {
@@ -879,7 +915,7 @@ export class CoreService {
           business_category: data.business_category?.trim() || 'General',
           tax_number: data.tax_number?.trim() || '-',
           status: companyStatus,
-          base_currency_id: idrCurrency.id,
+          base_currency_id: selectedCurrency.id,
         },
       });
 

@@ -156,7 +156,7 @@ export class AccountsService {
           SELECT jsonb_agg(jsonb_build_object('id', r.id, 'role_code', r.role_code, 'role_name', r.role_name))
           FROM iam_role r
           JOIN iam_user_role ur ON ur.role_id = r.id
-          WHERE ur.user_id = ${user.id}::text AND r.tenant_id = ${user.tenant_id}::text
+          WHERE ur.user_id = ${user.id}::text AND r.tenant_id IS NOT DISTINCT FROM ${user.tenant_id}::text
         ), '[]'::jsonb),
         'company_modules', COALESCE((
           SELECT jsonb_agg(jsonb_build_object('module_code', cma.module_code, 'access_mode', cma.access_mode, 'allow_write', cma.allow_write))
