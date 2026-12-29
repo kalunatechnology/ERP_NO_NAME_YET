@@ -22,12 +22,14 @@ import {
   ChevronRight,
   ChevronUp,
   Eye,
+  EyeOff,
   KeyRound,
   LockKeyhole,
   Mail,
   Pencil,
   RefreshCw,
   Search,
+  X,
   ShieldCheck,
   Trash2,
   UserPlus,
@@ -151,6 +153,8 @@ export function AccessAdministration() {
   const [contextError, setContextError] = useState("");
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteSubmitting, setInviteSubmitting] = useState(false);
+  const [showInvitePassword, setShowInvitePassword] = useState(false);
   const [invite, setInvite] = useState({ name: "", email: "", password: "", department_id: "", role_level: "STAFF", employee_id: "" });
   const [employeeLinkOptions, setEmployeeLinkOptions] = useState<EmployeeLinkOption[]>([]);
   const contextCompany = isSuper ? selectedCompany : (company || "");
@@ -529,17 +533,54 @@ export function AccessAdministration() {
   }
 
   /** Company Admin invites a user */
+  useEffect(() => {
+    if (!inviteOpen && !superInviteOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (inviteOpen && !inviteSubmitting) setInviteOpen(false);
+        if (superInviteOpen && !superInviteSubmitting) setSuperInviteOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [inviteOpen, inviteSubmitting, superInviteOpen, superInviteSubmitting]);
+
   async function submitInvite(event: FormEvent) {
     event.preventDefault();
+    const cleanName = invite.name.trim();
+    const cleanEmail = invite.email.trim().toLowerCase();
+    const cleanPassword = invite.password;
+
+    if (!cleanName) {
+      toast.error("Nama lengkap wajib diisi.");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+      toast.error("Format alamat email tidak valid (contoh: nama@gmail.com).");
+      return;
+    }
+    if (cleanPassword.length < 8) {
+      toast.error("Password sementara minimal 8 karakter.");
+      return;
+    }
+
+    setInviteSubmitting(true);
     try {
-      await api.post("/api/v1/accounts/users/invite", {
-        ...invite,
-        department_id: invite.department_id || null,
-        role_level: invite.role_level || "STAFF",
-        employee_id: invite.employee_id || null,
-        role_codes: [],
-      });
+      await api.post(
+        "/api/v1/accounts/users/invite",
+        {
+          name: cleanName,
+          email: cleanEmail,
+          password: cleanPassword,
+          department_id: invite.department_id || null,
+          role_level: invite.role_level || "STAFF",
+          employee_id: invite.employee_id || null,
+          role_codes: [],
+        },
+        contextCompany ? { headers: { "X-Company-ID": contextCompany } } : undefined,
+      );
       setInvite({ name: "", email: "", password: "", department_id: "", role_level: "STAFF", employee_id: "" });
+      setShowInvitePassword(false);
       setInviteOpen(false);
       await loadBase();
       await loadCompanyContext();
@@ -547,6 +588,8 @@ export function AccessAdministration() {
       toast.success("User berhasil ditambahkan ke company beserta Departemen & Level Role.");
     } catch (error: any) {
       toast.error(errorMessage(error, "Invitation user gagal."));
+    } finally {
+      setInviteSubmitting(false);
     }
   }
 
@@ -676,8 +719,8 @@ export function AccessAdministration() {
     setSuperInviteSubmitting(true);
     try {
       await api.post("/api/v1/accounts/users/invite", {
-        name: superInvite.name,
-        email: superInvite.email,
+        name: superInvite.name.trim(),
+        email: superInvite.email.trim().toLowerCase(),
         password: superInvite.password,
         tenant_id: superInvite.tenant_id,
         company_id: superInvite.company_id,
@@ -1844,84 +1887,154 @@ export function AccessAdministration() {
         </div>
       )}
 
-      {/* Company Admin: Invite panel (inline below main content) */}
+      {/* Company Admin: Invite User Modal */}
       {!isSuper && inviteOpen && (
-        <form onSubmit={submitInvite} className="rounded-2xl border border-[#EFEFEF] bg-white p-5">
-          <div className="mb-4 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <UserPlus size={17} className="text-[#163D64]" />
-              <h2 className="font-semibold text-[#163D64]">Invite company member</h2>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm"
+          onClick={() => { if (!inviteSubmitting) setInviteOpen(false); }}
+        >
+          <form
+            onSubmit={submitInvite}
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"
+          >
+            <div className="mb-5 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#163D64] text-white">
+                  <UserPlus size={17} />
+                </div>
+                <div>
+                  <h2 className="text-lg font-bold text-[#163D64]">Invite company member</h2>
+                  <p className="text-xs text-[#64748B]">Tambahkan anggota baru dengan email Gmail atau email perusahaan.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={inviteSubmitting}
+                onClick={() => setInviteOpen(false)}
+                className="rounded-lg p-1.5 text-[#64748B] hover:bg-[#F1F5F9] disabled:opacity-50"
+                aria-label="Tutup modal undang pengguna"
+              >
+                <X size={18} />
+              </button>
             </div>
-            <button type="button" onClick={() => setInviteOpen(false)} className="text-xs text-[#64748B] underline">Batal</button>
-          </div>
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            <input
-              required
-              className="h-11 rounded-[11px] border border-[#EFEFEF] px-3 text-sm placeholder:text-gray-400 outline-none focus:border-[#0876CD]"
-              placeholder="Nama lengkap *"
-              value={invite.name}
-              onChange={(e) => setInvite({ ...invite, name: e.target.value })}
-            />
-            <input
-              required
-              type="email"
-              className="h-11 rounded-[11px] border border-[#EFEFEF] px-3 text-sm placeholder:text-gray-400 outline-none focus:border-[#0876CD]"
-              placeholder="Email *"
-              value={invite.email}
-              onChange={(e) => setInvite({ ...invite, email: e.target.value })}
-            />
-            <input
-              required
-              minLength={8}
-              type="password"
-              className="h-11 rounded-[11px] border border-[#EFEFEF] px-3 text-sm placeholder:text-gray-400 outline-none focus:border-[#0876CD]"
-              placeholder="Password sementara (min. 8 karakter) *"
-              value={invite.password}
-              onChange={(e) => setInvite({ ...invite, password: e.target.value })}
-            />
-            <div className="rounded-xl border border-blue-100 bg-blue-50 px-3 py-2.5 text-xs leading-5 text-blue-900">
-              User dibuat tanpa role operasional global. Setelah diundang, tetapkan Role Profile pada setiap modul melalui tab <b>Hirarki Modul</b>.
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-1">
+                <label className="block text-xs font-semibold text-[#334155]">Nama lengkap *</label>
+                <input
+                  required
+                  disabled={inviteSubmitting}
+                  autoComplete="name"
+                  className="h-11 w-full rounded-[11px] border border-[#E2E8F0] px-3 text-sm placeholder:text-gray-400 outline-none focus:border-[#0876CD] disabled:bg-gray-50"
+                  placeholder="Contoh: Budi Santoso"
+                  value={invite.name}
+                  onChange={(e) => setInvite({ ...invite, name: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-semibold text-[#334155]">Email (Gmail / Perusahaan) *</label>
+                <input
+                  required
+                  disabled={inviteSubmitting}
+                  type="email"
+                  autoComplete="email"
+                  inputMode="email"
+                  className="h-11 w-full rounded-[11px] border border-[#E2E8F0] px-3 text-sm placeholder:text-gray-400 outline-none focus:border-[#0876CD] disabled:bg-gray-50"
+                  placeholder="contoh: budi@gmail.com"
+                  value={invite.email}
+                  onChange={(e) => setInvite({ ...invite, email: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-semibold text-[#334155]">Password sementara (min. 8 karakter) *</label>
+                <div className="relative">
+                  <input
+                    required
+                    disabled={inviteSubmitting}
+                    minLength={8}
+                    type={showInvitePassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    className="h-11 w-full rounded-[11px] border border-[#E2E8F0] pl-3 pr-10 text-sm placeholder:text-gray-400 outline-none focus:border-[#0876CD] disabled:bg-gray-50"
+                    placeholder="Minimal 8 karakter"
+                    value={invite.password}
+                    onChange={(e) => setInvite({ ...invite, password: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onClick={() => setShowInvitePassword((v) => !v)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-[#64748B] hover:text-[#163D64]"
+                    aria-label={showInvitePassword ? "Sembunyikan password" : "Lihat password"}
+                  >
+                    {showInvitePassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-semibold text-[#334155]">Level Hierarki *</label>
+                <select
+                  required
+                  disabled={inviteSubmitting}
+                  className="h-11 w-full rounded-[11px] border border-[#E2E8F0] px-3 text-sm outline-none focus:border-[#0876CD] disabled:bg-gray-50"
+                  value={invite.role_level}
+                  onChange={(e) => setInvite({ ...invite, role_level: e.target.value })}
+                >
+                  <option value="STAFF">Level Hierarki: STAFF / Sales Execution</option>
+                  <option value="SPV">Level Hierarki: SPV (Supervisor Divisi)</option>
+                  <option value="GM">Level Hierarki: GM (General Manager)</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-semibold text-[#334155]">Departemen / Divisi (Opsional)</label>
+                <select
+                  disabled={inviteSubmitting}
+                  className="h-11 w-full rounded-[11px] border border-[#E2E8F0] px-3 text-sm outline-none focus:border-[#0876CD] disabled:bg-gray-50"
+                  value={invite.department_id}
+                  onChange={(e) => setInvite({ ...invite, department_id: e.target.value })}
+                >
+                  <option value="">-- Pilih Departemen / Divisi (Opsional)</option>
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      [{d.unit_type === "DIVISION" ? "DIVISI" : "DEPT"}] {d.code} — {d.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-semibold text-[#334155]">Tautkan Profil Karyawan (Opsional)</label>
+                <select
+                  disabled={inviteSubmitting}
+                  className="h-11 w-full rounded-[11px] border border-[#E2E8F0] px-3 text-sm outline-none focus:border-[#0876CD] disabled:bg-gray-50"
+                  value={invite.employee_id}
+                  onChange={(e) => setInvite({ ...invite, employee_id: e.target.value })}
+                >
+                  <option value="">-- Tautkan ke profil karyawan (Opsional)</option>
+                  {employeeLinkOptions.map((employee) => <option key={employee.id} value={employee.id}>{employee.employee_name || "Tanpa nama"} — {employee.employee_number}</option>)}
+                </select>
+              </div>
+              <div className="rounded-xl border border-blue-100 bg-blue-50 px-3.5 py-2.5 text-xs leading-5 text-blue-900 md:col-span-2">
+                Akun dengan email Gmail dapat langsung login menggunakan <b>Sign in with Google</b> atau password sementara di atas. Setelah diundang, tetapkan Role Profile per modul melalui tab <b>Hirarki Modul</b>.
+              </div>
             </div>
-            <select
-              className="h-11 rounded-[11px] border border-[#EFEFEF] px-3 text-sm outline-none focus:border-[#0876CD]"
-              value={invite.department_id}
-              onChange={(e) => setInvite({ ...invite, department_id: e.target.value })}
-            >
-              <option value="">-- Pilih Departemen / Divisi (Opsional)</option>
-              {departments.map((d) => (
-                <option key={d.id} value={d.id}>
-                  [{d.unit_type === "DIVISION" ? "DIVISI" : "DEPT"}] {d.code} — {d.name}
-                </option>
-              ))}
-            </select>
-            <select
-              className="h-11 rounded-[11px] border border-[#EFEFEF] px-3 text-sm outline-none focus:border-[#0876CD]"
-              value={invite.employee_id}
-              onChange={(e) => setInvite({ ...invite, employee_id: e.target.value })}
-            >
-              <option value="">-- Tautkan ke profil karyawan (Opsional)</option>
-              {employeeLinkOptions.map((employee) => <option key={employee.id} value={employee.id}>{employee.employee_name || "Tanpa nama"} — {employee.employee_number}</option>)}
-            </select>
-            <select
-              required
-              className="h-11 rounded-[11px] border border-[#EFEFEF] px-3 text-sm outline-none focus:border-[#0876CD]"
-              value={invite.role_level}
-              onChange={(e) => setInvite({ ...invite, role_level: e.target.value })}
-            >
-              <option value="STAFF">Level Hierarki: STAFF / Sales Execution</option>
-              <option value="SPV">Level Hierarki: SPV (Supervisor Divisi)</option>
-              <option value="GM">Level Hierarki: GM (General Manager)</option>
-            </select>
-          </div>
-          <div className="mt-4 flex justify-end">
-            <button
-              type="submit"
-              className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#163D64] px-5 text-sm font-semibold text-white hover:bg-[#1D3A96]"
-            >
-              <Check size={15} /> Kirim undangan
-            </button>
-          </div>
-        </form>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={inviteSubmitting}
+                onClick={() => setInviteOpen(false)}
+                className="inline-flex h-10 items-center rounded-xl border border-[#E2E8F0] px-4 text-sm font-medium text-[#475569] hover:bg-[#F8FAFC] disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={inviteSubmitting}
+                className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#163D64] px-5 text-sm font-semibold text-white hover:bg-[#1D3A96] disabled:opacity-60"
+              >
+                <Check size={15} /> {inviteSubmitting ? "Mengirim..." : "Kirim undangan"}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       {/* Super Admin: Create User Modal */}

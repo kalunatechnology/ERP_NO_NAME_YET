@@ -575,27 +575,38 @@ export class AccountsService {
       throw new ForbiddenError('Super Admin tidak dapat diundang sebagai anggota company.');
     }
     const cleanEmail = email.trim().toLowerCase();
-    const cleanUsername = cleanEmail.split('@')[0]!;
+    const baseUsername = (cleanEmail.split('@')[0] || 'user').replace(/[^a-z0-9._-]/g, '') || 'user';
 
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      throw new ValidationError('Email valid wajib diisi.');
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+      throw new ValidationError('Alamat email tidak valid. Gunakan format email yang benar (contoh: nama@gmail.com).');
     }
-    const existing = await prisma.iam_user.findFirst({
-      where: { OR: [{ email: cleanEmail }, { username: cleanUsername }] },
+    const existing = await prisma.iam_user.findUnique({
+      where: { email: cleanEmail },
     });
 
     if (existing && existing.tenant_id !== tenantId) {
-      throw new ValidationError('Email atau username sudah digunakan oleh akun lain.');
+      throw new ValidationError('Email sudah digunakan oleh akun di perusahaan lain.');
     }
     if (existing) {
       const currentAssignments = await prisma.iam_user_role.count({ where: { user_id: existing.id } });
       if (currentAssignments > 0) {
-        throw new ValidationError('User sudah memiliki assignment role/company.');
+        throw new ValidationError('Email ini sudah terdaftar dan memiliki akses pada company.');
       }
     } else {
       if (!name?.trim()) throw new ValidationError('Nama wajib diisi untuk user baru.');
       if (!password || password.length < 8) {
         throw new ValidationError('Password sementara minimal harus 8 karakter untuk user baru.');
+      }
+    }
+
+    let uniqueUsername = baseUsername;
+    if (!existing) {
+      const usernameTaken = await prisma.iam_user.findFirst({
+        where: { username: uniqueUsername },
+        select: { id: true },
+      });
+      if (usernameTaken) {
+        uniqueUsername = `${baseUsername.slice(0, 40)}_${crypto.randomUUID().slice(0, 6)}`;
       }
     }
 
@@ -668,7 +679,7 @@ export class AccountsService {
               id: crypto.randomUUID(),
               tenant_id: tenantId,
               email: cleanEmail,
-              username: cleanUsername,
+              username: uniqueUsername,
               full_name: name.trim(),
               password_hash: passwordHash!,
               is_active: true,
